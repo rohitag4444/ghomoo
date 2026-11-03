@@ -1,0 +1,3 @@
+import PlatformShell from "@/src/components/layout/PlatformShell";
+
+export default function GuidesLoading() { return <PlatformShell eyebrow="The people behind the places" title="Find your local point of view." description="Loading local hosts."><section className="platform-container platform-loading-grid" aria-label="Loading guides">{Array.from({ length: 6 }).map((_, index) => <div className="platform-skeleton-card" key={index}><div className="platform-skeleton platform-skeleton-image" /><div className="platform-skeleton platform-skeleton-line platform-skeleton-line-wide" /><div className="platform-skeleton platform-skeleton-line" /></div>)}</section></PlatformShell>; }

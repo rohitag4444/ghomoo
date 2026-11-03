@@ -1,0 +1,39 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useDemoAuth } from "@/src/context/DemoAuthContext";
+
+type AuthMode = "login" | "signup";
+
+export default function AuthCard({ mode }: { mode: AuthMode }) {
+  const router = useRouter();
+  const { signIn, register } = useDemoAuth();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [role, setRole] = useState<"traveller" | "guide">("traveller");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    if (mode === "signup" && name.trim().length < 2) { setError("Please enter your name."); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email)) { setError("Enter a valid email address."); return; }
+    if (password.length < 8) { setError("Use at least 8 characters for your demo password."); return; }
+    if (mode === "signup" && password !== confirmPassword) { setError("Passwords do not match."); return; }
+    setSubmitting(true);
+    window.setTimeout(() => {
+      const session = mode === "login" ? signIn(email.trim(), role) : register(name.trim(), email.trim(), role);
+      setSubmitting(false);
+      router.push(session.user.role === "guide" ? "/guide-dashboard" : "/dashboard");
+    }, 450);
+  }
+
+  return <section className="auth-card"><div className="auth-demo-banner"><span aria-hidden="true">◌</span><div><strong>Demo mode</strong><p>This flow creates a local demo session. Real authentication and authorization will be enforced by the backend.</p></div></div><div className="auth-card-heading"><span className="platform-eyebrow">{mode === "login" ? "Welcome back" : "Find your way in"}</span><h1>{mode === "login" ? "Sign in to Ghoomo." : "Create your Ghoomo account."}</h1><p>{mode === "login" ? "Pick up where your next good story begins." : "Save places, meet local guides, and keep your travel ideas together."}</p></div><form className="auth-form" onSubmit={submit} noValidate>{mode === "signup" ? <label className="platform-field-label" htmlFor="auth-name">Full name<input id="auth-name" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label> : null}<label className="platform-field-label" htmlFor="auth-email">Email address<input id="auth-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label><div className="auth-role-field"><span className="platform-field-label">I&apos;m joining as</span><div className="auth-role-options">{(["traveller", "guide"] as const).map((item) => <label className={`auth-role-option ${role === item ? "auth-role-selected" : ""}`} key={item}><input type="radio" name="auth-role" value={item} checked={role === item} onChange={() => setRole(item)} /><span>{item === "traveller" ? "Traveller" : "Local guide"}</span></label>)}</div></div><label className="platform-field-label" htmlFor="auth-password">Password<div className="password-input-wrap"><input id="auth-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button></div></label>{mode === "signup" ? <label className="platform-field-label" htmlFor="auth-confirm-password">Confirm password<div className="password-input-wrap"><input id="auth-confirm-password" type={showConfirm ? "text" : "password"} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" /><button type="button" onClick={() => setShowConfirm((value) => !value)} aria-label={showConfirm ? "Hide password" : "Show password"}>{showConfirm ? "Hide" : "Show"}</button></div></label> : null}{error ? <p className="form-error" role="alert">{error}</p> : null}<button className="platform-button platform-button-primary auth-submit" type="submit" disabled={submitting}>{submitting ? "Opening demo session…" : mode === "login" ? "Sign in" : "Create account"}<span aria-hidden="true">↗</span></button></form><div className="auth-card-links">{mode === "login" ? <><Link href="/forgot-password">Forgot password?</Link><p>New to Ghoomo? <Link href="/signup">Create an account</Link></p></> : <p>Already have an account? <Link href="/login">Sign in</Link></p>}</div></section>;
+}
