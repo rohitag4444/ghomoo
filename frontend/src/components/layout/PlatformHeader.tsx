@@ -1,0 +1,62 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useDemoAuth } from "@/src/context/DemoAuthContext";
+
+const navigation = [
+  { href: "/explore", label: "Explore" },
+  { href: "/experiences", label: "Experiences" },
+  { href: "/guides", label: "Local guides" },
+];
+
+export default function PlatformHeader() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { session, signOut } = useDemoAuth();
+  const dashboardHref = session?.user.role === "guide" ? "/guide-dashboard" : "/dashboard";
+
+  return (
+    <header className="platform-header">
+      <div className="platform-header-inner">
+        <Link className="platform-brand" href="/" aria-label="Ghoomo home">
+          <span className="platform-brand-mark">✦</span>
+          <span>
+            Ghoomo<span className="platform-brand-dot">.</span>
+          </span>
+        </Link>
+
+        <button
+          className="platform-menu-button"
+          type="button"
+          aria-label={menuOpen ? "Close navigation" : "Open navigation"}
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {menuOpen ? "×" : "☰"}
+        </button>
+
+        <nav
+          className={`platform-nav ${menuOpen ? "platform-nav-open" : ""}`}
+          aria-label="Platform navigation"
+        >
+          {navigation.map((item) => (
+            <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>
+              {item.label}
+            </Link>
+          ))}
+          <Link href="/search" onClick={() => setMenuOpen(false)}>Search</Link>
+          <Link href="/wishlist" onClick={() => setMenuOpen(false)}>Saved</Link>
+          {session ? <Link href={dashboardHref} onClick={() => setMenuOpen(false)}>Dashboard</Link> : <Link href="/login" onClick={() => setMenuOpen(false)}>Sign in</Link>}
+          {session ? <button className="platform-nav-signout" type="button" onClick={() => { signOut(); setMenuOpen(false); }}>Sign out</button> : null}
+          <Link
+            className="platform-header-cta"
+            href="/become-a-guide"
+            onClick={() => setMenuOpen(false)}
+          >
+            Become a guide <span aria-hidden="true">↗</span>
+          </Link>
+        </nav>
+      </div>
+    </header>
+  );
+}
