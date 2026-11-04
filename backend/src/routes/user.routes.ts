@@ -1,5 +1,5 @@
 import { Router, type Response } from "express";
-import mongoose  from "mongoose";
+import mongoose from "mongoose";
 
 import requireAuth, {
   type AuthenticatedRequest,
@@ -40,7 +40,7 @@ const isValidPhotoUrl = (value: unknown): value is string =>
     }
   })();
 
-// GET /me — Get the authenticated user's profile.
+// GET /me - Get the authenticated user's profile.
 router.get(
   "/me",
   requireAuth,
@@ -54,12 +54,22 @@ router.get(
         return;
       }
 
-      const user = await getActiveUser(req.uid);
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+      });
 
       if (!user) {
         res.status(404).json({
           success: false,
           message: "User profile not found.",
+        });
+        return;
+      }
+
+      if (!user.isActive || user.accountStatus !== "active") {
+        res.status(403).json({
+          success: false,
+          message: "This account is not active.",
         });
         return;
       }
@@ -79,7 +89,7 @@ router.get(
   }
 );
 
-// POST /me — Create the authenticated user's profile.
+// POST /me - Create or synchronize the authenticated user's profile.
 router.post(
   "/me",
   requireAuth,
@@ -89,6 +99,16 @@ router.post(
         res.status(401).json({
           success: false,
           message: "Authentication required.",
+        });
+        return;
+      }
+
+      const email = req.email?.trim().toLowerCase();
+
+      if (!email) {
+        res.status(400).json({
+          success: false,
+          message: "The authenticated Firebase account must have an email address.",
         });
         return;
       }
@@ -137,7 +157,7 @@ router.post(
       }
 
       const existingUser = await User.findOne({
-        firebaseUid: req.uid,
+        $or: [{ firebaseUid: req.uid }, { email }],
       });
 
       if (existingUser) {
@@ -152,15 +172,32 @@ router.post(
           return;
         }
 
+        // If the user matches the authenticated UID, synchronize and return existing user
+        if (existingUser.firebaseUid === req.uid) {
+          if (req.emailVerified && !existingUser.emailVerified) {
+            existingUser.emailVerified = true;
+            await existingUser.save();
+          }
+
+          res.status(200).json({
+            success: true,
+            message: "User profile synchronized successfully.",
+            data: existingUser,
+          });
+          return;
+        }
+
+        // Email is associated with a different Firebase account
         res.status(409).json({
           success: false,
-          message: "User profile already exists.",
+          message: "An account with this email address already exists.",
         });
         return;
       }
 
       const user = await User.create({
         firebaseUid: req.uid,
+        email,
         name:
           typeof body.name === "string" ? body.name.trim() : "Traveller",
         profilePhotoUrl:
@@ -168,6 +205,7 @@ router.post(
             ? body.profilePhotoUrl.trim()
             : "",
         role: "traveller",
+        emailVerified: req.emailVerified === true,
       });
 
       res.status(201).json({
@@ -177,6 +215,30 @@ router.post(
       });
     } catch (error) {
       if (isDuplicateKeyError(error)) {
+        const fallbackUser = await User.findOne({
+          firebaseUid: req.uid,
+        });
+
+        if (fallbackUser) {
+          if (
+            !fallbackUser.isActive ||
+            fallbackUser.accountStatus !== "active"
+          ) {
+            res.status(403).json({
+              success: false,
+              message: "This account is not active.",
+            });
+            return;
+          }
+
+          res.status(200).json({
+            success: true,
+            message: "User profile synchronized successfully.",
+            data: fallbackUser,
+          });
+          return;
+        }
+
         res.status(409).json({
           success: false,
           message: "User profile already exists.",
@@ -194,7 +256,7 @@ router.post(
   }
 );
 
-// PATCH /me — Update the authenticated user's editable profile fields.
+// PATCH /me - Update the authenticated user's editable profile fields.
 router.patch(
   "/me",
   requireAuth,
@@ -254,12 +316,22 @@ router.patch(
         return;
       }
 
-      const user = await getActiveUser(req.uid);
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+      });
 
       if (!user) {
         res.status(404).json({
           success: false,
           message: "Active user profile not found.",
+        });
+        return;
+      }
+
+      if (!user.isActive || user.accountStatus !== "active") {
+        res.status(403).json({
+          success: false,
+          message: "This account is not active.",
         });
         return;
       }

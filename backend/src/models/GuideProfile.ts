@@ -1,4 +1,3 @@
-
 import mongoose, { Schema, type InferSchemaType } from "mongoose";
 
 const guideProfileSchema = new Schema(
@@ -15,6 +14,20 @@ const guideProfileSchema = new Schema(
       type: String,
       trim: true,
       maxlength: 1000,
+      default: "",
+    },
+
+    phone: {
+      type: String,
+      trim: true,
+      maxlength: 30,
+      default: "",
+    },
+
+    location: {
+      type: String,
+      trim: true,
+      maxlength: 200,
       default: "",
     },
 
@@ -71,6 +84,13 @@ const guideProfileSchema = new Schema(
       min: 0,
       max: 80,
       default: 0,
+    },
+
+    supportingInformation: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: "",
     },
 
     hourlyRate: {

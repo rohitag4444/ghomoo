@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useDemoAuth } from "@/src/context/DemoAuthContext";
+import { useAuth } from "@/src/context/AuthContext";
 
 const navigation = [
   { href: "/explore", label: "Explore" },
@@ -12,8 +12,13 @@ const navigation = [
 
 export default function PlatformHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const { session, signOut } = useDemoAuth();
-  const dashboardHref = session?.user.role === "guide" ? "/guide-dashboard" : "/dashboard";
+  const { session, loading, signOut } = useAuth();
+  const dashboardHref =
+    session?.user.role === "admin"
+      ? "/admin/guide-applications"
+      : session?.user.role === "guide"
+        ? "/guide-dashboard"
+        : "/dashboard";
 
   return (
     <header className="platform-header">
@@ -46,8 +51,32 @@ export default function PlatformHeader() {
           ))}
           <Link href="/search" onClick={() => setMenuOpen(false)}>Search</Link>
           <Link href="/wishlist" onClick={() => setMenuOpen(false)}>Saved</Link>
-          {session ? <Link href={dashboardHref} onClick={() => setMenuOpen(false)}>Dashboard</Link> : <Link href="/login" onClick={() => setMenuOpen(false)}>Sign in</Link>}
-          {session ? <button className="platform-nav-signout" type="button" onClick={() => { signOut(); setMenuOpen(false); }}>Sign out</button> : null}
+          {session ? (
+            <>
+              <Link href={dashboardHref} onClick={() => setMenuOpen(false)}>
+                {session.user.role === "admin" ? "Admin Review" : "Dashboard"}
+              </Link>
+              <button
+                className="platform-nav-signout"
+                type="button"
+                onClick={() => {
+                  void signOut();
+                  setMenuOpen(false);
+                }}
+              >
+                Sign out
+              </button>
+            </>
+          ) : !loading ? (
+            <>
+              <Link href="/login" onClick={() => setMenuOpen(false)}>
+                Sign in
+              </Link>
+              <Link href="/signup" onClick={() => setMenuOpen(false)}>
+                Sign up
+              </Link>
+            </>
+          ) : null}
           <Link
             className="platform-header-cta"
             href="/become-a-guide"

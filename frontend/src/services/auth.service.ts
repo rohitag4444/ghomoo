@@ -1,48 +1,43 @@
-import { apiFetch, type ApiEnvelope } from "@/src/services/api/client";
-import type { User } from "@/src/types/models";
+import { getFirebaseAuth } from "@/src/services/firebase.client";
+import {
+  firebaseAuthService,
+  type AuthSession,
+} from "@/src/services/firebase-auth.service";
 
 export interface RegisterRequest {
   name: string;
   email: string;
   password: string;
-  role: "traveller" | "guide";
+  role?: "traveller";
 }
 
 export interface LoginRequest {
   email: string;
   password: string;
-  role: "traveller" | "guide";
+  role?: "traveller";
 }
 
-export interface AuthSession {
-  user: User;
-  accessToken?: string;
-  expiresAt?: string;
-}
+export type { AuthSession };
 
 export const authService = {
   register(payload: RegisterRequest) {
-    return apiFetch<ApiEnvelope<AuthSession>>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return firebaseAuthService.register(payload.name, payload.email, payload.password);
   },
 
   login(payload: LoginRequest) {
-    return apiFetch<ApiEnvelope<AuthSession>>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return firebaseAuthService.signIn(payload.email, payload.password);
   },
 
-  logout(token?: string) {
-    return apiFetch<ApiEnvelope<null>>("/auth/logout", {
-      method: "POST",
-      token,
-    });
+  logout(_token?: string) {
+    void _token;
+    return firebaseAuthService.signOut();
   },
 
-  currentUser(token: string) {
-    return apiFetch<ApiEnvelope<User>>("/users/me", { token });
+  currentUser(_token?: string): Promise<AuthSession> {
+    void _token;
+    const currentUser = getFirebaseAuth().currentUser;
+    return currentUser
+      ? firebaseAuthService.restore(currentUser)
+      : Promise.reject(new Error("No Firebase user is signed in."));
   },
 };

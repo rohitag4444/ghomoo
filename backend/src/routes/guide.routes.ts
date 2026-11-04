@@ -1,20 +1,32 @@
-
-
 import mongoose, { Types } from "mongoose";
 import { Router } from "express";
 import requireAuth, {
   type AuthenticatedRequest,
 } from "../middleware/auth";
 import requireAdmin from "../middleware/requireAdmin";
+import requireApprovedGuide, {
+  type GuideRequest,
+} from "../middleware/requireApprovedGuide";
 import User from "../models/User";
 import GuideProfile from "../models/GuideProfile";
 import AuditLog from "../models/AuditLog";
+import Experience from "../models/Experience";
+import Booking from "../models/Booking";
+import Review from "../models/Review";
 
 const router = Router();
 
 // Apply to become a guide
 router.post("/apply", requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    if (!req.uid) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
     const user = await User.findOne({
       firebaseUid: req.uid,
       accountStatus: "active",
@@ -38,47 +50,151 @@ router.post("/apply", requireAuth, async (req: AuthenticatedRequest, res) => {
         success: false,
         message: "Guide application already exists",
         verificationStatus: existingApplication.verificationStatus,
+        application: existingApplication,
       });
       return;
     }
 
-    const bio =
-      typeof req.body.bio === "string" ? req.body.bio.trim() : "";
+    const body: Record<string, unknown> =
+      typeof req.body === "object" && req.body !== null ? req.body : {};
 
-    const languages: unknown[] = Array.isArray(req.body.languages)
-      ? req.body.languages
-      : [];
+    const bio = typeof body.bio === "string" ? body.bio.trim() : "";
 
-    if (bio.length > 1000) {
+    if (bio.length < 40 || bio.length > 1000) {
       res.status(400).json({
         success: false,
-        message: "Bio must be at most 1000 characters",
+        message: "Bio must be between 40 and 1000 characters",
       });
       return;
     }
 
+    const languagesRaw = Array.isArray(body.languages) ? body.languages : [];
     if (
-      languages.length > 20 ||
-      !languages.every(
+      languagesRaw.length === 0 ||
+      languagesRaw.length > 20 ||
+      !languagesRaw.every(
         (language: unknown) =>
           typeof language === "string" &&
           language.trim().length > 0 &&
-          language.trim().length <= 50,
+          language.trim().length <= 50
       )
     ) {
       res.status(400).json({
         success: false,
-        message: "Languages must be an array of up to 20 valid strings",
+        message: "Languages must be an array of 1 to 20 valid strings",
       });
       return;
+    }
+
+    const specializationsRaw = Array.isArray(body.specializations)
+      ? body.specializations
+      : Array.isArray(body.expertise)
+        ? body.expertise
+        : [];
+
+    if (
+      specializationsRaw.length > 20 ||
+      !specializationsRaw.every(
+        (item: unknown) =>
+          typeof item === "string" &&
+          item.trim().length > 0 &&
+          item.trim().length <= 100
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Specializations must be an array of up to 20 valid strings",
+      });
+      return;
+    }
+
+    let experienceYears = 0;
+    if (
+      body.experienceYears !== undefined &&
+      body.experienceYears !== null &&
+      body.experienceYears !== ""
+    ) {
+      const parsedExp = Number(body.experienceYears);
+      if (Number.isNaN(parsedExp) || parsedExp < 0 || parsedExp > 80) {
+        res.status(400).json({
+          success: false,
+          message: "Experience years must be a number between 0 and 80",
+        });
+        return;
+      }
+      experienceYears = Math.round(parsedExp);
+    }
+
+    const phone =
+      typeof body.phone === "string" ? body.phone.trim() : "";
+    if (phone.length > 30) {
+      res.status(400).json({
+        success: false,
+        message: "Phone number cannot exceed 30 characters",
+      });
+      return;
+    }
+
+    const location =
+      typeof body.location === "string" ? body.location.trim() : "";
+    let city = typeof body.city === "string" ? body.city.trim() : "";
+    let state = typeof body.state === "string" ? body.state.trim() : "";
+
+    if (location && (!city || !state)) {
+      if (location.includes(",")) {
+        const parts = location.split(",").map((p) => p.trim());
+        if (!city && parts[0]) city = parts[0];
+        if (!state && parts[1]) state = parts[1];
+      } else if (!city) {
+        city = location;
+      }
+    }
+
+    if (city.length > 100 || state.length > 100 || location.length > 200) {
+      res.status(400).json({
+        success: false,
+        message: "Location fields must be under allowed length limits",
+      });
+      return;
+    }
+
+    const supportingInformation =
+      typeof body.supportingInformation === "string"
+        ? body.supportingInformation.trim()
+        : "";
+
+    if (supportingInformation.length > 2000) {
+      res.status(400).json({
+        success: false,
+        message: "Supporting information must not exceed 2000 characters",
+      });
+      return;
+    }
+
+    // If applicant provided a full name and user name is default or changed, keep user name updated
+    if (
+      typeof body.fullName === "string" &&
+      body.fullName.trim().length >= 2 &&
+      body.fullName.trim().length <= 100
+    ) {
+      const trimmedName = body.fullName.trim();
+      if (user.name !== trimmedName) {
+        user.name = trimmedName;
+        await user.save();
+      }
     }
 
     const application = await GuideProfile.create({
       userId: user._id,
       bio,
-      languages: languages.map((language) =>
-        (language as string).trim(),
-      ),
+      phone,
+      location,
+      city,
+      state,
+      languages: languagesRaw.map((l) => (l as string).trim()),
+      specializations: specializationsRaw.map((s) => (s as string).trim()),
+      experienceYears,
+      supportingInformation,
       verificationStatus: "pending",
     });
 
@@ -113,6 +229,14 @@ router.post("/apply", requireAuth, async (req: AuthenticatedRequest, res) => {
 // Get the logged-in user's guide application
 router.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    if (!req.uid) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+      return;
+    }
+
     const user = await User.findOne({
       firebaseUid: req.uid,
       accountStatus: "active",
@@ -127,9 +251,13 @@ router.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
       return;
     }
 
-    const application = await GuideProfile.findOne({
+    const appQuery = GuideProfile.findOne({
       userId: user._id,
     });
+    const application =
+      typeof (appQuery as unknown as { populate?: unknown }).populate === "function"
+        ? await (appQuery as any).populate("userId", "name email profilePhotoUrl")
+        : await appQuery;
 
     if (!application) {
       res.status(404).json({
@@ -142,6 +270,8 @@ router.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
     res.status(200).json({
       success: true,
       application,
+      profile: application,
+      guide: user,
     });
   } catch (error) {
     console.error("Fetch guide application error:", error);
@@ -152,6 +282,347 @@ router.get("/me", requireAuth, async (req: AuthenticatedRequest, res) => {
     });
   }
 });
+
+// Update the logged-in approved guide's own profile
+router.patch(
+  "/me",
+  requireAuth,
+  requireApprovedGuide,
+  async (req: GuideRequest, res) => {
+    try {
+      const guideProfile = req.guideProfile;
+      const guideUser = req.guideUser;
+
+      if (!guideProfile || !guideUser) {
+        res.status(403).json({
+          success: false,
+          message: "Approved guide profile is required",
+        });
+        return;
+      }
+
+      const body = req.body;
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        res.status(400).json({
+          success: false,
+          message: "Request body must be a JSON object",
+        });
+        return;
+      }
+
+      // Check for forbidden fields that a guide must never alter
+      const forbiddenFields = [
+        "verificationStatus",
+        "verificationNote",
+        "userId",
+        "_id",
+        "role",
+        "createdAt",
+        "updatedAt",
+      ];
+      for (const field of forbiddenFields) {
+        if (field in body) {
+          res.status(400).json({
+            success: false,
+            message: `Field "${field}" cannot be modified by guide.`,
+          });
+          return;
+        }
+      }
+
+      const updates: Record<string, unknown> = {};
+
+      if (body.bio !== undefined) {
+        if (typeof body.bio !== "string" || body.bio.trim().length > 1000) {
+          res.status(400).json({
+            success: false,
+            message: "Bio must be a string of at most 1000 characters.",
+          });
+          return;
+        }
+        updates.bio = body.bio.trim();
+      }
+
+      if (body.phone !== undefined) {
+        if (typeof body.phone !== "string" || body.phone.trim().length > 30) {
+          res.status(400).json({
+            success: false,
+            message: "Phone must be a string of at most 30 characters.",
+          });
+          return;
+        }
+        updates.phone = body.phone.trim();
+      }
+
+      if (body.location !== undefined) {
+        if (typeof body.location !== "string" || body.location.trim().length > 200) {
+          res.status(400).json({
+            success: false,
+            message: "Location must be a string of at most 200 characters.",
+          });
+          return;
+        }
+        updates.location = body.location.trim();
+      }
+
+      if (body.city !== undefined) {
+        if (typeof body.city !== "string" || body.city.trim().length > 100) {
+          res.status(400).json({
+            success: false,
+            message: "City must be a string of at most 100 characters.",
+          });
+          return;
+        }
+        updates.city = body.city.trim();
+      }
+
+      if (body.state !== undefined) {
+        if (typeof body.state !== "string" || body.state.trim().length > 100) {
+          res.status(400).json({
+            success: false,
+            message: "State must be a string of at most 100 characters.",
+          });
+          return;
+        }
+        updates.state = body.state.trim();
+      }
+
+      if (body.languages !== undefined) {
+        if (
+          !Array.isArray(body.languages) ||
+          body.languages.length === 0 ||
+          body.languages.length > 20 ||
+          !body.languages.every(
+            (lang: unknown) =>
+              typeof lang === "string" &&
+              lang.trim().length > 0 &&
+              lang.trim().length <= 50,
+          )
+        ) {
+          res.status(400).json({
+            success: false,
+            message: "Languages must be an array of 1 to 20 non-empty strings (max 50 chars each).",
+          });
+          return;
+        }
+        updates.languages = body.languages.map((l: string) => l.trim());
+      }
+
+      const specs = body.specializations ?? body.expertise;
+      if (specs !== undefined) {
+        if (
+          !Array.isArray(specs) ||
+          specs.length > 20 ||
+          !specs.every(
+            (item: unknown) =>
+              typeof item === "string" &&
+              item.trim().length > 0 &&
+              item.trim().length <= 100,
+          )
+        ) {
+          res.status(400).json({
+            success: false,
+            message: "Specializations must be an array of up to 20 strings (max 100 chars each).",
+          });
+          return;
+        }
+        updates.specializations = specs.map((s: string) => s.trim());
+      }
+
+      if (body.experienceYears !== undefined) {
+        const years = Number(body.experienceYears);
+        if (!Number.isInteger(years) || years < 0 || years > 80) {
+          res.status(400).json({
+            success: false,
+            message: "experienceYears must be an integer between 0 and 80.",
+          });
+          return;
+        }
+        updates.experienceYears = years;
+      }
+
+      if (body.hourlyRate !== undefined) {
+        const rate = Number(body.hourlyRate);
+        if (Number.isNaN(rate) || rate < 0 || rate > 1000000) {
+          res.status(400).json({
+            success: false,
+            message: "hourlyRate must be a number between 0 and 1,000,000.",
+          });
+          return;
+        }
+        updates.hourlyRate = rate;
+      }
+
+      if (body.dailyRate !== undefined) {
+        const rate = Number(body.dailyRate);
+        if (Number.isNaN(rate) || rate < 0 || rate > 1000000) {
+          res.status(400).json({
+            success: false,
+            message: "dailyRate must be a number between 0 and 1,000,000.",
+          });
+          return;
+        }
+        updates.dailyRate = rate;
+      }
+
+      if (body.isAvailable !== undefined) {
+        if (typeof body.isAvailable !== "boolean") {
+          res.status(400).json({
+            success: false,
+            message: "isAvailable must be a boolean.",
+          });
+          return;
+        }
+        updates.isAvailable = body.isAvailable;
+      }
+
+      const updatedProfile = await GuideProfile.findByIdAndUpdate(
+        guideProfile._id,
+        { $set: updates },
+        { returnDocument: "after", runValidators: true },
+      ).populate("userId", "name email profilePhotoUrl");
+
+      res.status(200).json({
+        success: true,
+        message: "Guide profile updated successfully.",
+        profile: updatedProfile,
+        application: updatedProfile,
+      });
+    } catch (error) {
+      console.error("Update guide profile error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to update guide profile.",
+      });
+    }
+  },
+);
+
+// Update availability status for the logged-in approved guide
+router.patch(
+  "/me/availability",
+  requireAuth,
+  requireApprovedGuide,
+  async (req: GuideRequest, res) => {
+    try {
+      const guideProfile = req.guideProfile;
+      if (!guideProfile) {
+        res.status(403).json({
+          success: false,
+          message: "Approved guide profile is required",
+        });
+        return;
+      }
+
+      const { isAvailable } = req.body;
+      if (typeof isAvailable !== "boolean") {
+        res.status(400).json({
+          success: false,
+          message: "isAvailable must be a boolean.",
+        });
+        return;
+      }
+
+      guideProfile.isAvailable = isAvailable;
+      await guideProfile.save();
+
+      res.status(200).json({
+        success: true,
+        message: `Availability updated to ${isAvailable ? "available" : "unavailable"}.`,
+        isAvailable: guideProfile.isAvailable,
+      });
+    } catch (error) {
+      console.error("Update guide availability error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to update guide availability.",
+      });
+    }
+  },
+);
+
+// Get real dashboard statistics for the logged-in approved guide
+router.get(
+  "/me/stats",
+  requireAuth,
+  requireApprovedGuide,
+  async (req: GuideRequest, res) => {
+    try {
+      const guideUser = req.guideUser;
+      const guideProfile = req.guideProfile;
+
+      if (!guideUser || !guideProfile) {
+        res.status(403).json({
+          success: false,
+          message: "Approved guide profile is required",
+        });
+        return;
+      }
+
+      const now = new Date();
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+      const [
+        experienceCount,
+        pendingBookingsCount,
+        confirmedBookingsCount,
+        completedBookingsCount,
+        monthlyBookings,
+        reviewStats,
+      ] = await Promise.all([
+        Experience.countDocuments({ createdBy: guideUser._id, isActive: true }),
+        Booking.countDocuments({ guideId: guideUser._id, status: "pending" }),
+        Booking.countDocuments({ guideId: guideUser._id, status: "confirmed" }),
+        Booking.countDocuments({ guideId: guideUser._id, status: "completed" }),
+        Booking.find({
+          guideId: guideUser._id,
+          status: { $in: ["confirmed", "completed"] },
+          createdAt: { $gte: startOfMonth },
+        }).select("totalPrice"),
+        Review.aggregate([
+          { $match: { guideId: guideUser._id, isVisible: true } },
+          {
+            $group: {
+              _id: null,
+              avgRating: { $avg: "$rating" },
+              count: { $sum: 1 },
+            },
+          },
+        ]),
+      ]);
+
+      const monthlyEarnings = monthlyBookings.reduce(
+        (sum, b) => sum + (b.totalPrice || 0),
+        0,
+      );
+      const avgRating = reviewStats[0]?.avgRating
+        ? Number(reviewStats[0].avgRating.toFixed(1))
+        : 0;
+      const reviewCount = reviewStats[0]?.count ?? 0;
+
+      res.status(200).json({
+        success: true,
+        stats: {
+          experienceCount,
+          pendingBookingsCount,
+          confirmedBookingsCount,
+          completedBookingsCount,
+          monthlyEarnings,
+          rating: avgRating,
+          reviewCount,
+          isAvailable: guideProfile.isAvailable,
+          verificationStatus: guideProfile.verificationStatus,
+        },
+      });
+    } catch (error) {
+      console.error("Get guide stats error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to calculate guide dashboard statistics.",
+      });
+    }
+  },
+);
 
 // Get pending applications (admin only)
 router.get(

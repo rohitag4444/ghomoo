@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/src/context/AuthContext";
 
 const destinations = [
   {
@@ -161,13 +163,19 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(true);
-
+  const { session, loading, signOut } = useAuth();
+  const dashboardHref =
+    session?.user.role === "admin"
+      ? "/admin/guide-applications"
+      : session?.user.role === "guide"
+        ? "/guide-dashboard"
+        : "/dashboard";
 
   useEffect(() => {
     const hasSeenIntro = sessionStorage.getItem("ghoomo-intro-seen");
 
     if (hasSeenIntro) {
-      setShowIntro(false);
+      queueMicrotask(() => setShowIntro(false));
       return;
     }
 
@@ -259,15 +267,69 @@ function finishIntro() {
             <a href="#how-it-works" onClick={() => setMenuOpen(false)}>
               How it works
             </a>
+            <div className="nav-mobile-actions">
+              {session ? (
+                <>
+                  <Link href={dashboardHref} onClick={() => setMenuOpen(false)}>
+                    {session.user.role === "admin" ? "Admin Review" : "Dashboard"}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void signOut();
+                      setMenuOpen(false);
+                    }}
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : !loading ? (
+                <>
+                  <Link href="/login" onClick={() => setMenuOpen(false)}>
+                    Sign in
+                  </Link>
+                  <Link href="/signup" onClick={() => setMenuOpen(false)}>
+                    Sign up
+                  </Link>
+                </>
+              ) : null}
+              <Link
+                href="/become-a-guide"
+                className="nav-signup"
+                onClick={() => setMenuOpen(false)}
+              >
+                Become a Guide <span>↗</span>
+              </Link>
+            </div>
           </nav>
 
           <div className="nav-actions">
-            <a href="#experiences" className="nav-signin">
-              Sign in
-            </a>
-            <a href="#become-guide" className="nav-signup">
+            {session ? (
+              <>
+                <Link href={dashboardHref} className="nav-signin">
+                  {session.user.role === "admin" ? "Admin Review" : "Dashboard"}
+                </Link>
+                <button
+                  type="button"
+                  className="nav-signin nav-signin-btn"
+                  onClick={() => void signOut()}
+                >
+                  Sign out
+                </button>
+              </>
+            ) : !loading ? (
+              <>
+                <Link href="/login" className="nav-signin">
+                  Sign in
+                </Link>
+                <Link href="/signup" className="nav-signin">
+                  Sign up
+                </Link>
+              </>
+            ) : null}
+            <Link href="/become-a-guide" className="nav-signup">
               Become a Guide <span>↗</span>
-            </a>
+            </Link>
           </div>
         </header>
 

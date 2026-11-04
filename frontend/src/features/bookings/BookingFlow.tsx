@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useDemoAuth } from "@/src/context/DemoAuthContext";
+import { useAuth } from "@/src/context/AuthContext";
 import type { Experience } from "@/src/types/models";
 import { getGuideById } from "@/src/data/guides";
 import { demoBookingService } from "@/src/services/demoBooking.service";
@@ -13,7 +13,7 @@ import { formatPrice } from "@/src/utils/format";
 
 export default function BookingFlow({ experience }: { experience: Experience }) {
   const router = useRouter();
-  const { session } = useDemoAuth();
+  const { session } = useAuth();
   const guide = getGuideById(experience.guideId);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [date, setDate] = useState(experience.availableDates[0] ?? "");

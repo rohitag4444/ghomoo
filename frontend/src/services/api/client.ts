@@ -1,3 +1,5 @@
+import { getCurrentIdToken } from "@/src/services/firebase.client";
+
 export interface ApiEnvelope<T> {
   success: boolean;
   message?: string;
@@ -41,8 +43,10 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
+  const authToken = token ?? (await getCurrentIdToken());
+
+  if (authToken) {
+    headers.set("Authorization", `Bearer ${authToken}`);
   }
 
   const response = await fetch(`${apiBaseUrl()}${path}`, {
