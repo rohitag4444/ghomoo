@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/src/context/AuthContext";
 
 type AuthMode = "login" | "signup";
+type AccountType = "traveller" | "guide";
 
 export default function AuthCard({ mode }: { mode: AuthMode }) {
   const router = useRouter();
-  const { signIn, register, error: authError } = useAuth();
+  const { session, loading: authLoading, signIn, register, error: authError } = useAuth();
+  const [accountType, setAccountType] = useState<AccountType>("traveller");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,6 +20,30 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const roleParam = params.get("role") || params.get("type");
+      if (roleParam === "guide") {
+        setTimeout(() => {
+          setAccountType("guide");
+        }, 0);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && session) {
+      router.replace(
+        session.user.role === "admin"
+          ? "/admin/guide-applications"
+          : session.user.role === "guide"
+            ? "/guide-dashboard"
+            : "/dashboard",
+      );
+    }
+  }, [session, authLoading, router]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,7 +72,18 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
         mode === "login"
           ? await signIn(email.trim(), password)
           : await register(name.trim(), email.trim(), password);
-      router.push(session.user.role === "guide" ? "/guide-dashboard" : "/dashboard");
+
+      if (mode === "signup" && accountType === "guide") {
+        router.push("/become-a-guide");
+      } else {
+        router.push(
+          session.user.role === "admin"
+            ? "/admin/guide-applications"
+            : session.user.role === "guide"
+              ? "/guide-dashboard"
+              : "/dashboard",
+        );
+      }
     } catch (authError: unknown) {
       setError(authError instanceof Error ? authError.message : "Authentication failed.");
     } finally {
@@ -85,12 +122,36 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
           <div className="auth-role-field">
             <span className="platform-field-label">Account type</span>
             <div className="auth-role-options">
-              <label className="auth-role-option auth-role-selected">
-                <input type="radio" name="auth-role" value="traveller" checked readOnly />
+              <label
+                className={`auth-role-option ${accountType === "traveller" ? "auth-role-selected" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="auth-role"
+                  value="traveller"
+                  checked={accountType === "traveller"}
+                  onChange={() => setAccountType("traveller")}
+                />
                 <span>Traveller</span>
               </label>
+              <label
+                className={`auth-role-option ${accountType === "guide" ? "auth-role-selected" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="auth-role"
+                  value="guide"
+                  checked={accountType === "guide"}
+                  onChange={() => setAccountType("guide")}
+                />
+                <span>Guide</span>
+              </label>
             </div>
-            <small>Guide access becomes available only after application approval.</small>
+            <small>
+              {accountType === "guide"
+                ? "Your account will be upgraded to Guide after your application is reviewed and approved."
+                : "Guide access becomes available only after application approval."}
+            </small>
           </div>
         ) : null}
         <label className="platform-field-label" htmlFor="auth-password">
