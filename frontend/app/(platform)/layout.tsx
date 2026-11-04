@@ -1,5 +1,4 @@
 import "@/src/styles/platform.css";
-import { DemoAuthProvider } from "@/src/context/DemoAuthContext";
 import { DemoToastProvider } from "@/src/context/DemoToastContext";
 
 export default function PlatformRouteLayout({
@@ -7,5 +6,5 @@ export default function PlatformRouteLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <DemoAuthProvider><DemoToastProvider>{children}</DemoToastProvider></DemoAuthProvider>;
+  return <DemoToastProvider>{children}</DemoToastProvider>;
 }

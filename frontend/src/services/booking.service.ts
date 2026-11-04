@@ -13,6 +13,7 @@ export interface CreateBookingRequest {
 
 export interface BookingRecord {
   _id: string;
+  bookingReference?: string;
   travellerId: string;
   guideId: string;
   locationId: string;

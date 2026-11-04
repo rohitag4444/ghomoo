@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { useDemoAuth } from "@/src/context/DemoAuthContext";
+import { useAuth } from "@/src/context/AuthContext";
 import { mockDestinations } from "@/src/data/destinations";
 import { getExperienceById, mockExperiences } from "@/src/data/experiences";
 import { getGuideById } from "@/src/data/guides";
@@ -35,7 +35,7 @@ function BookingRow({ booking, onCancel }: { booking: DemoBooking; onCancel?: ()
 function formatBookingStatus(status: DemoBooking["status"]) { return status === "confirmed-demo" ? "Demo confirmed" : status.charAt(0).toUpperCase() + status.slice(1); }
 
 export function TravellerOverview() {
-  const { session } = useDemoAuth();
+  const { session } = useAuth();
   const bookings = useSyncExternalStore(subscribeDemo, demoBookingService.list, () => emptyBookings);
   const wishlist = useSyncExternalStore(subscribeDemo, demoWishlistService.get, () => emptyWishlist);
   const upcoming = bookings.filter((booking) => booking.status === "pending" || booking.status === "confirmed-demo");
@@ -79,7 +79,7 @@ function ReviewSubmission({ booking, onSubmitted }: { booking: DemoBooking; onSu
 }
 
 export function TravellerProfileView() {
-  const { session } = useDemoAuth();
+  const { session } = useAuth();
   const profile = useSyncExternalStore(subscribeDemo, demoProfileService.get, () => ({ phone: "", homeCity: "", preferences: [] }));
   const [values, setValues] = useState<DemoProfile>(profile);
   const [saved, setSaved] = useState(false);

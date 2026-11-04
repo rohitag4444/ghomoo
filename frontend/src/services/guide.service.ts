@@ -17,17 +17,35 @@ export interface GuideListResponse {
 }
 
 export interface GuideApplicationRequest {
-  bio: string;
+  fullName?: string;
+  phone?: string;
+  location?: string;
+  city?: string;
+  state?: string;
   languages: string[];
+  expertise?: string[];
+  specializations?: string[];
+  experienceYears?: number;
+  bio: string;
+  supportingInformation?: string;
 }
 
 export interface GuideApplicationRecord {
   _id: string;
-  userId: string | Record<string, unknown>;
+  userId: string | { _id: string; name?: string; email?: string };
   bio: string;
+  phone?: string;
+  location?: string;
+  city?: string;
+  state?: string;
   languages: string[];
+  specializations?: string[];
+  experienceYears?: number;
+  hourlyRate?: number;
+  dailyRate?: number;
   verificationStatus: "pending" | "approved" | "rejected";
   verificationNote?: string;
+  supportingInformation?: string;
   isAvailable: boolean;
   createdAt: string;
   updatedAt: string;
@@ -37,6 +55,30 @@ export interface GuideApplicationResponse {
   success: boolean;
   message?: string;
   application: GuideApplicationRecord;
+  verificationStatus?: "pending" | "approved" | "rejected";
+}
+
+export interface GuideStats {
+  experienceCount: number;
+  pendingBookingsCount: number;
+  confirmedBookingsCount: number;
+  completedBookingsCount: number;
+  monthlyEarnings: number;
+  rating: number;
+  reviewCount: number;
+  isAvailable: boolean;
+  verificationStatus: "pending" | "approved" | "rejected";
+}
+
+export interface GuideStatsResponse {
+  success: boolean;
+  stats: GuideStats;
+}
+
+export interface GuideAvailabilityResponse {
+  success: boolean;
+  message: string;
+  isAvailable: boolean;
 }
 
 export const guideService = {
@@ -53,7 +95,7 @@ export const guideService = {
     return apiFetch<ApiEnvelope<GuidePreview>>(`/guides/${id}`);
   },
 
-  apply(payload: GuideApplicationRequest, token: string) {
+  apply(payload: GuideApplicationRequest, token?: string) {
     return apiFetch<GuideApplicationResponse>("/guides/apply", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -61,7 +103,27 @@ export const guideService = {
     });
   },
 
-  currentApplication(token: string) {
+  currentApplication(token?: string) {
     return apiFetch<GuideApplicationResponse>("/guides/me", { token });
+  },
+
+  updateProfile(payload: Partial<GuideApplicationRequest> & { hourlyRate?: number; dailyRate?: number; isAvailable?: boolean }, token?: string) {
+    return apiFetch<GuideApplicationResponse>("/guides/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+      token,
+    });
+  },
+
+  updateAvailability(isAvailable: boolean, token?: string) {
+    return apiFetch<GuideAvailabilityResponse>("/guides/me/availability", {
+      method: "PATCH",
+      body: JSON.stringify({ isAvailable }),
+      token,
+    });
+  },
+
+  getStats(token?: string) {
+    return apiFetch<GuideStatsResponse>("/guides/me/stats", { token });
   },
 };

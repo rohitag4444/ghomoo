@@ -352,6 +352,19 @@ img {
   color: #ffb36b;
 }
 
+.nav-signin-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 0;
+}
+
+.nav-mobile-actions {
+  display: none;
+}
+
 .nav-actions {
   gap: 22px;
 }
@@ -1359,6 +1372,39 @@ img {
 
   .nav-links a {
     padding: 13px 12px;
+  }
+
+  .nav-mobile-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 10px;
+    margin-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+  }
+
+  .nav-mobile-actions a,
+  .nav-mobile-actions button {
+    padding: 11px 12px;
+    color: rgba(255, 255, 255, 0.89);
+    font-size: 13px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    font-family: inherit;
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .nav-mobile-actions a:hover,
+  .nav-mobile-actions button:hover {
+    color: #ffb36b;
+  }
+
+  .nav-mobile-actions .nav-signup {
+    margin-top: 6px;
+    display: inline-flex;
+    justify-content: center;
   }
 
   .nav-actions {

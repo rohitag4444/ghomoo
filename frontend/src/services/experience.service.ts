@@ -67,3 +67,40 @@ export function getExperiences(
 export function getExperience(id: string): Promise<ExperienceDetailResponse> {
   return apiFetch<ExperienceDetailResponse>(`/experiences/${id}`);
 }
+
+export function getMyExperiences(token?: string): Promise<ExperienceListResponse> {
+  return apiFetch<ExperienceListResponse>("/experiences/guide/my", { token });
+}
+
+export function createExperience(
+  payload: Partial<ExperienceApiRecord>,
+  token?: string,
+): Promise<ExperienceDetailResponse> {
+  return apiFetch<ExperienceDetailResponse>("/experiences", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    token,
+  });
+}
+
+export function updateExperience(
+  id: string,
+  payload: Partial<ExperienceApiRecord>,
+  token?: string,
+): Promise<ExperienceDetailResponse> {
+  return apiFetch<ExperienceDetailResponse>(`/experiences/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    token,
+  });
+}
+
+export function deleteExperience(
+  id: string,
+  token?: string,
+): Promise<{ success: boolean; message: string }> {
+  return apiFetch<{ success: boolean; message: string }>(`/experiences/${id}`, {
+    method: "DELETE",
+    token,
+  });
+}
