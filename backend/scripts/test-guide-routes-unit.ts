@@ -153,6 +153,38 @@ async function run() {
     const data6 = await res6.json();
     assert(res6.status === 400 && data6.message.includes("between 0 and 80"), "POST /apply rejects invalid experience years with 400");
 
+    // 6a. Full name cannot be an account role -> 400
+    const res6a = await fetch(`${baseUrl}/apply`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-token",
+      },
+      body: JSON.stringify({
+        fullName: "Traveller",
+        bio: "I have been guiding travellers across Jaipur for over ten years with deep passion.",
+        languages: ["Hindi", "English"],
+      }),
+    });
+    const data6a = await res6a.json();
+    assert(res6a.status === 400 && data6a.message.includes("account role"), "POST /apply rejects account role as full name with 400");
+
+    // 6b. Full name too short -> 400
+    const res6b = await fetch(`${baseUrl}/apply`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-token",
+      },
+      body: JSON.stringify({
+        fullName: "A",
+        bio: "I have been guiding travellers across Jaipur for over ten years with deep passion.",
+        languages: ["Hindi", "English"],
+      }),
+    });
+    const data6b = await res6b.json();
+    assert(res6b.status === 400 && data6b.message.includes("Full name must be between 2 and 100 characters"), "POST /apply rejects full name under 2 chars with 400");
+
     // 7. Valid application creates record with pending status, derives user identity from token & ignores client role tampering
     let createdDoc: any = null;
     GuideProfile.create = (async (doc: any) => {
@@ -196,7 +228,8 @@ async function run() {
       createdDoc?.state === "Rajasthan" &&
       createdDoc?.specializations?.includes("Heritage walks") &&
       createdDoc?.supportingInformation === "Licensed regional guide certificate 2018" &&
-      mockUserDoc.role === "traveller",
+      mockUserDoc.role === "traveller" &&
+      mockUserDoc.name === "Aarav Sharma Updated",
       "POST /apply creates application with pending status, persists all fields, and protects against tampering"
     );
 

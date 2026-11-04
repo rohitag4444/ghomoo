@@ -9,6 +9,36 @@ import {
 } from "@/src/services/guide.service";
 import { ApiError } from "@/src/services/api/client";
 
+const ACCOUNT_ROLES = new Set(["traveller", "traveler", "guide", "admin", "owner"]);
+
+export function isAccountRole(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  return ACCOUNT_ROLES.has(value.trim().toLowerCase());
+}
+
+export function extractValidPersonName(
+  mongoUserName?: string | null,
+  firebaseDisplayName?: string | null,
+): string {
+  if (
+    typeof mongoUserName === "string" &&
+    mongoUserName.trim().length >= 2 &&
+    !isAccountRole(mongoUserName)
+  ) {
+    return mongoUserName.trim();
+  }
+
+  if (
+    typeof firebaseDisplayName === "string" &&
+    firebaseDisplayName.trim().length >= 2 &&
+    !isAccountRole(firebaseDisplayName)
+  ) {
+    return firebaseDisplayName.trim();
+  }
+
+  return "";
+}
+
 interface FormValues {
   fullName: string;
   email: string;
@@ -41,9 +71,16 @@ export default function BecomeGuideForm() {
     useState<GuideApplicationRecord | null>(null);
   const [loadingApp, setLoadingApp] = useState(true);
   const [values, setValues] = useState<FormValues>(emptyValues);
+  const [customFullName, setCustomFullName] = useState<string | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const initialName = extractValidPersonName(
+    session?.user?.name,
+    session?.firebaseUser?.displayName,
+  );
+  const effectiveFullName = customFullName !== null ? customFullName : initialName;
 
   useEffect(() => {
     if (authLoading) return;
@@ -80,11 +117,14 @@ export default function BecomeGuideForm() {
     };
   }, [session, authLoading]);
 
-  const displayedFullName = values.fullName || session?.user.name || "";
-  const displayedEmail = values.email || session?.user.email || "";
+  const displayedEmail = session?.user.email || session?.firebaseUser?.email || values.email || "";
 
   function update(field: keyof FormValues, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
+    if (field === "fullName") {
+      setCustomFullName(value);
+    } else {
+      setValues((current) => ({ ...current, [field]: value }));
+    }
     if (errors[field]) {
       setErrors((current) => ({ ...current, [field]: undefined }));
     }
@@ -93,8 +133,15 @@ export default function BecomeGuideForm() {
 
   function validate() {
     const next: Partial<Record<keyof FormValues, string>> = {};
-    if (displayedFullName.trim().length < 2) {
+    const trimmedFullName = effectiveFullName.trim();
+    if (!trimmedFullName) {
       next.fullName = "Please enter your full name.";
+    } else if (trimmedFullName.length < 2) {
+      next.fullName = "Full name must be at least 2 characters.";
+    } else if (trimmedFullName.length > 100) {
+      next.fullName = "Full name cannot exceed 100 characters.";
+    } else if (isAccountRole(trimmedFullName)) {
+      next.fullName = "Please enter your real full name, not an account role.";
     }
     if (values.phone.trim().length < 7) {
       next.phone = "Enter a phone number we can reach you on.";
@@ -144,7 +191,7 @@ export default function BecomeGuideForm() {
     setSubmitting(true);
     try {
       const response = await guideService.apply({
-        fullName: displayedFullName.trim(),
+        fullName: effectiveFullName.trim(),
         phone: values.phone.trim(),
         location: values.location.trim(),
         languages: values.languages
@@ -282,13 +329,18 @@ export default function BecomeGuideForm() {
     }
 
     // Default: pending ("Under review")
+    const candidateName = effectiveFullName.trim();
+    const greetingFirstName = candidateName
+      ? candidateName.split(" ")[0]
+      : "";
+
     return (
       <section className="guide-application-success" aria-live="polite">
         <span className="success-mark" aria-hidden="true">✓</span>
         <span className="platform-eyebrow">Application received</span>
         <h2>Your story is now with our review team.</h2>
         <p>
-          Thanks, {session.user.name.split(" ")[0]}. Your guide application is currently <strong>under review</strong>. Guide access and tools become available after an administrator verifies your application.
+          Thanks{greetingFirstName ? `, ${greetingFirstName}` : ""}. Your guide application is currently <strong>under review</strong>. Guide access and tools become available after an administrator verifies your application.
         </p>
         <div className="application-status-card">
           <span>Application status</span>
@@ -318,7 +370,8 @@ export default function BecomeGuideForm() {
           <Field
             id="guide-full-name"
             label="Full name"
-            value={displayedFullName}
+            placeholder="Enter your full name"
+            value={effectiveFullName}
             onChange={(value) => update("fullName", value)}
             error={errors.fullName}
             required

@@ -1,4 +1,3 @@
-
 import type { Response, NextFunction } from "express";
 import type { AuthenticatedRequest } from "./auth";
 import User from "../models/User";
@@ -21,9 +20,12 @@ const requireAdmin = async (
     // Verify account status and role from MongoDB.
     const user = await User.findOne({
       firebaseUid: req.uid,
-      accountStatus: "active",
       isActive: true,
-    }).select("role");
+      $or: [
+        { accountStatus: "active" },
+        { accountStatus: { $exists: false } },
+      ],
+    }).select("role accountStatus isActive");
 
     if (!user) {
       res.status(403).json({

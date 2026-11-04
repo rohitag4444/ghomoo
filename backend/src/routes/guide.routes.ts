@@ -171,13 +171,30 @@ router.post("/apply", requireAuth, async (req: AuthenticatedRequest, res) => {
       return;
     }
 
-    // If applicant provided a full name and user name is default or changed, keep user name updated
-    if (
-      typeof body.fullName === "string" &&
-      body.fullName.trim().length >= 2 &&
-      body.fullName.trim().length <= 100
-    ) {
+    // If applicant provided a full name, validate and keep user name updated
+    if (body.fullName !== undefined && body.fullName !== null) {
+      if (
+        typeof body.fullName !== "string" ||
+        body.fullName.trim().length < 2 ||
+        body.fullName.trim().length > 100
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Full name must be between 2 and 100 characters",
+        });
+        return;
+      }
+
       const trimmedName = body.fullName.trim();
+      const roleNames = ["traveller", "traveler", "guide", "admin", "owner"];
+      if (roleNames.includes(trimmedName.toLowerCase())) {
+        res.status(400).json({
+          success: false,
+          message: "Full name cannot be an account role",
+        });
+        return;
+      }
+
       if (user.name !== trimmedName) {
         user.name = trimmedName;
         await user.save();
@@ -714,8 +731,11 @@ router.patch(
         const adminUser = await User.findOne({
           firebaseUid: req.uid,
           role: "admin",
-          accountStatus: "active",
           isActive: true,
+          $or: [
+            { accountStatus: "active" },
+            { accountStatus: { $exists: false } },
+          ],
         })
           .select("_id")
           .session(session);
@@ -770,8 +790,11 @@ router.patch(
           const updatedUser = await User.updateOne(
             {
               _id: application.userId,
-              accountStatus: "active",
               isActive: true,
+              $or: [
+                { accountStatus: "active" },
+                { accountStatus: { $exists: false } },
+              ],
             },
             {
               $set: { role: "guide" },
