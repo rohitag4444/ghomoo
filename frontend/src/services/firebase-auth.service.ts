@@ -19,6 +19,7 @@ interface BackendUser {
   email: string;
   role: User["role"] | "owner";
   profilePhotoUrl?: string;
+  guideStatus?: "pending" | "approved" | "rejected" | null;
 }
 
 export interface AuthSession {
@@ -36,6 +37,7 @@ function toAppUser(profile: BackendUser): User {
     email: profile.email,
     role: profile.role === "owner" ? "traveller" : profile.role,
     profilePhotoUrl: profile.profilePhotoUrl || undefined,
+    guideStatus: profile.guideStatus || null,
   };
 }
 
@@ -61,11 +63,19 @@ export function getAuthErrorMessage(error: unknown): string {
     case "auth/too-many-requests":
       return "Too many attempts. Please try again later.";
     case "auth/network-request-failed":
-      return "The authentication service could not be reached.";
+      return "Unable to connect to Ghoomo server. Please check your network connection or verify the backend is running.";
     case "auth/expired-action-code":
     case "auth/invalid-action-code":
       return "This password reset link is invalid or has expired.";
     default:
+      if (
+        error instanceof Error &&
+        (error.message.includes("Failed to fetch") ||
+          error.message.includes("Unable to connect to Ghoomo server") ||
+          error.message.includes("ECONNREFUSED"))
+      ) {
+        return "Unable to connect to Ghoomo server. Please check your network connection or verify the backend is running.";
+      }
       return error instanceof Error ? error.message : "Authentication failed.";
   }
 }
@@ -76,7 +86,11 @@ async function getProfile(firebaseUser: FirebaseUser, token: string) {
   return toAppUser(response.data);
 }
 
-async function ensureUserProfile(firebaseUser: FirebaseUser, preferredName?: string): Promise<User> {
+async function ensureUserProfile(
+  firebaseUser: FirebaseUser,
+  preferredName?: string,
+  accountType?: "traveller" | "guide",
+): Promise<User> {
   const token = await firebaseUser.getIdToken();
 
   try {
@@ -94,6 +108,7 @@ async function ensureUserProfile(firebaseUser: FirebaseUser, preferredName?: str
       body: JSON.stringify({
         name: validName,
         profilePhotoUrl: firebaseUser.photoURL ?? "",
+        accountType: accountType ?? "traveller",
       }),
       token,
     });
@@ -108,12 +123,21 @@ async function ensureUserProfile(firebaseUser: FirebaseUser, preferredName?: str
   }
 }
 
-async function createSession(firebaseUser: FirebaseUser, preferredName?: string): Promise<AuthSession> {
-  return { user: await ensureUserProfile(firebaseUser, preferredName), firebaseUser };
+async function createSession(
+  firebaseUser: FirebaseUser,
+  preferredName?: string,
+  accountType?: "traveller" | "guide",
+): Promise<AuthSession> {
+  return { user: await ensureUserProfile(firebaseUser, preferredName, accountType), firebaseUser };
 }
 
 export const firebaseAuthService = {
-  async register(name: string, email: string, password: string) {
+  async register(
+    name: string,
+    email: string,
+    password: string,
+    accountType: "traveller" | "guide" = "traveller",
+  ) {
     const trimmedName = name.trim();
     const credentials = await createUserWithEmailAndPassword(
       getFirebaseAuth(),
@@ -129,7 +153,7 @@ export const firebaseAuthService = {
       }
     }
 
-    return createSession(credentials.user, trimmedName);
+    return createSession(credentials.user, trimmedName, accountType);
   },
 
   async signIn(email: string, password: string) {

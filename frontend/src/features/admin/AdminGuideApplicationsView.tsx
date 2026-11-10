@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/src/context/AuthContext";
 import {
   adminService,
@@ -20,29 +20,30 @@ export default function AdminGuideApplicationsView() {
   const [noteErrors, setNoteErrors] = useState<Record<string, string>>({});
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [notification, setNotification] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
 
-  const fetchApplications = async () => {
+  const fetchApplications = useCallback(async (activeFilter: "pending" | "approved" | "rejected" | "all" = filter) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await adminService.getPendingApplications();
+      const res = await adminService.getApplications(activeFilter);
       setApplications(res.applications || []);
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError(err instanceof Error ? err.message : "Failed to load pending applications.");
+        setError(err instanceof Error ? err.message : "Failed to load applications.");
       }
     } finally {
       setLoading(false);
     }
-  };
+  }, [filter]);
 
   useEffect(() => {
     if (authLoading) return;
     if (session?.user.role === "admin") {
       const timer = window.setTimeout(() => {
-        void fetchApplications();
+        void fetchApplications(filter);
       }, 0);
       return () => window.clearTimeout(timer);
     } else {
@@ -51,7 +52,7 @@ export default function AdminGuideApplicationsView() {
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [session, authLoading]);
+  }, [session, authLoading, filter, fetchApplications]);
 
   // Authorization guards
   if (authLoading || (session?.user.role === "admin" && loading && applications.length === 0 && !error)) {
@@ -227,6 +228,19 @@ export default function AdminGuideApplicationsView() {
           <strong>Automatic</strong>
           <small>Approvals assign guide privileges in MongoDB</small>
         </div>
+      </div>
+
+      <div className="dashboard-tabs" role="tablist" style={{ marginBottom: "24px" }}>
+        {(["pending", "approved", "rejected", "all"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            className={filter === tab ? "dashboard-tab-active" : ""}
+            onClick={() => setFilter(tab)}
+          >
+            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+          </button>
+        ))}
       </div>
 
       {error ? (

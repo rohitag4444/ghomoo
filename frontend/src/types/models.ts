@@ -74,6 +74,7 @@ export interface User {
   email: string;
   role: "traveller" | "guide" | "admin";
   profilePhotoUrl?: string;
+  guideStatus?: "pending" | "approved" | "rejected" | null;
 }
 
 export type ExperienceCategory =

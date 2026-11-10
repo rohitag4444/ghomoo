@@ -49,11 +49,31 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${authToken}`);
   }
 
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
-    ...requestInit,
-    headers,
-    cache: requestInit.cache ?? "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl()}${path}`, {
+      ...requestInit,
+      headers,
+      cache: requestInit.cache ?? "no-store",
+    });
+  } catch (netErr: unknown) {
+    const isNetworkError =
+      netErr instanceof TypeError ||
+      (netErr instanceof Error &&
+        (netErr.message.includes("Failed to fetch") ||
+          netErr.message.includes("NetworkError") ||
+          netErr.message.includes("fetch failed") ||
+          netErr.message.includes("ECONNREFUSED")));
+
+    if (isNetworkError) {
+      throw new ApiError(
+        "Unable to connect to Ghoomo server. Please check your network connection or verify the backend is running.",
+        0,
+        netErr,
+      );
+    }
+    throw netErr;
+  }
 
   const contentType = response.headers.get("content-type") ?? "";
   const payload = contentType.includes("application/json")

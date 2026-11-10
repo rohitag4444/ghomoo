@@ -38,7 +38,10 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
       router.replace(
         session.user.role === "admin"
           ? "/admin/guide-applications"
-          : session.user.role === "guide"
+          : session.user.role === "guide" ||
+              session.user.guideStatus === "approved" ||
+              session.user.guideStatus === "pending" ||
+              session.user.guideStatus === "rejected"
             ? "/guide-dashboard"
             : "/dashboard",
       );
@@ -68,24 +71,27 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
 
     setSubmitting(true);
     try {
-      const session =
+      const nextSession =
         mode === "login"
           ? await signIn(email.trim(), password)
-          : await register(name.trim(), email.trim(), password);
+          : await register(name.trim(), email.trim(), password, accountType);
 
       if (mode === "signup" && accountType === "guide") {
-        router.push("/become-a-guide");
+        router.push("/guide-dashboard");
       } else {
         router.push(
-          session.user.role === "admin"
+          nextSession.user.role === "admin"
             ? "/admin/guide-applications"
-            : session.user.role === "guide"
+            : nextSession.user.role === "guide" ||
+                nextSession.user.guideStatus === "approved" ||
+                nextSession.user.guideStatus === "pending" ||
+                nextSession.user.guideStatus === "rejected"
               ? "/guide-dashboard"
               : "/dashboard",
         );
       }
-    } catch (authError: unknown) {
-      setError(authError instanceof Error ? authError.message : "Authentication failed.");
+    } catch (authErr: unknown) {
+      setError(authErr instanceof Error ? authErr.message : "Authentication failed.");
     } finally {
       setSubmitting(false);
     }
@@ -95,13 +101,6 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
 
   return (
     <section className="auth-card">
-      <div className="auth-demo-banner">
-        <span aria-hidden="true">◌</span>
-        <div>
-          <strong>Secure authentication</strong>
-          <p>Your account is secured by Firebase. New accounts start as travellers; guide access requires approval.</p>
-        </div>
-      </div>
       <div className="auth-card-heading">
         <span className="platform-eyebrow">{mode === "login" ? "Welcome back" : "Find your way in"}</span>
         <h1>{mode === "login" ? "Sign in to Ghoomo." : "Create your Ghoomo account."}</h1>
@@ -147,11 +146,9 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
                 <span>Guide</span>
               </label>
             </div>
-            <small>
-              {accountType === "guide"
-                ? "Your account will be upgraded to Guide after your application is reviewed and approved."
-                : "Guide access becomes available only after application approval."}
-            </small>
+            {accountType === "guide" ? (
+              <small>Your account will be upgraded to Guide after your application is reviewed and approved.</small>
+            ) : null}
           </div>
         ) : null}
         <label className="platform-field-label" htmlFor="auth-password">
@@ -172,7 +169,7 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
         ) : null}
         {visibleError ? <p className="form-error" role="alert">{visibleError}</p> : null}
         <button className="platform-button platform-button-primary auth-submit" type="submit" disabled={submitting}>
-          {submitting ? "Signing in securely…" : mode === "login" ? "Sign in" : "Create account"}
+          {submitting ? (mode === "login" ? "Signing in…" : "Creating account…") : mode === "login" ? "Sign in" : "Create account"}
           <span aria-hidden="true">↗</span>
         </button>
       </form>
