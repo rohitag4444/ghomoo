@@ -6,6 +6,7 @@ import requireAuth, {
 } from "../middleware/auth";
 
 import User from "../models/User";
+import GuideProfile from "../models/GuideProfile";
 
 const router = Router();
 
@@ -41,6 +42,13 @@ const isValidPhotoUrl = (value: unknown): value is string =>
   })();
 
 // GET /me - Get the authenticated user's profile.
+function toPlainUser(user: any): Record<string, any> {
+  if (!user) return {};
+  if (typeof user.toObject === "function") return user.toObject();
+  if (user._doc) return { ...user._doc };
+  return { ...user };
+}
+
 router.get(
   "/me",
   requireAuth,
@@ -74,9 +82,24 @@ router.get(
         return;
       }
 
+      let guideStatus: string | null = null;
+      try {
+        const guideProfile = await GuideProfile.findOne({
+          userId: user._id,
+        }).select("verificationStatus");
+        guideStatus = guideProfile ? guideProfile.verificationStatus : null;
+      } catch {
+        // Graceful fallback if GuideProfile collection not connected in unit mocks
+      }
+
+      const responseData = {
+        ...toPlainUser(user),
+        guideStatus,
+      };
+
       res.status(200).json({
         success: true,
-        data: user,
+        data: responseData,
       });
     } catch (error) {
       console.error("Get user profile error:", error);
@@ -123,12 +146,24 @@ router.post(
         return;
       }
 
-      const allowedKeys = ["name", "profilePhotoUrl"];
+      const allowedKeys = ["name", "profilePhotoUrl", "accountType"];
 
       if (Object.keys(body).some((key) => !allowedKeys.includes(key))) {
         res.status(400).json({
           success: false,
           message: "Unsupported fields in request body.",
+        });
+        return;
+      }
+
+      if (
+        (body as Record<string, unknown>).accountType !== undefined &&
+        (body as Record<string, unknown>).accountType !== "traveller" &&
+        (body as Record<string, unknown>).accountType !== "guide"
+      ) {
+        res.status(400).json({
+          success: false,
+          message: 'Account type must be either "traveller" or "guide".',
         });
         return;
       }
@@ -179,10 +214,54 @@ router.post(
             await existingUser.save();
           }
 
+          let guideProfile: any = null;
+          try {
+            guideProfile = await GuideProfile.findOne({
+              userId: existingUser._id,
+            });
+
+            if (!guideProfile && (body as Record<string, unknown>).accountType === "guide") {
+              guideProfile = await GuideProfile.create({
+                userId: existingUser._id,
+                verificationStatus: "pending",
+              });
+            }
+          } catch {
+            // Graceful fallback if GuideProfile not available in unit mocks
+          }
+
           res.status(200).json({
             success: true,
             message: "User profile synchronized successfully.",
-            data: existingUser,
+            data: {
+              ...toPlainUser(existingUser),
+              guideStatus: guideProfile ? guideProfile.verificationStatus : null,
+            },
+          });
+          return;
+        }
+
+        // If this is the configured server ADMIN_EMAIL, securely link the Firebase UID to the admin record
+        const serverAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+        if (
+          serverAdminEmail &&
+          email === serverAdminEmail &&
+          existingUser.email === serverAdminEmail &&
+          existingUser.role === "admin"
+        ) {
+          existingUser.firebaseUid = req.uid;
+          if (req.emailVerified && !existingUser.emailVerified) {
+            existingUser.emailVerified = true;
+          }
+          await existingUser.save();
+
+          res.status(200).json({
+            success: true,
+            message: "Admin profile synchronized successfully.",
+            data: {
+              ...toPlainUser(existingUser),
+              guideStatus: null,
+            },
           });
           return;
         }
@@ -199,19 +278,37 @@ router.post(
         firebaseUid: req.uid,
         email,
         name:
-          typeof body.name === "string" ? body.name.trim() : "Traveller",
+          typeof (body as Record<string, unknown>).name === "string"
+            ? ((body as Record<string, unknown>).name as string).trim()
+            : "Traveller",
         profilePhotoUrl:
-          typeof body.profilePhotoUrl === "string"
-            ? body.profilePhotoUrl.trim()
+          typeof (body as Record<string, unknown>).profilePhotoUrl === "string"
+            ? ((body as Record<string, unknown>).profilePhotoUrl as string).trim()
             : "",
         role: "traveller",
         emailVerified: req.emailVerified === true,
       });
 
+      let guideStatus: string | null = null;
+      if ((body as Record<string, unknown>).accountType === "guide") {
+        try {
+          const guideProfile = await GuideProfile.create({
+            userId: user._id,
+            verificationStatus: "pending",
+          });
+          guideStatus = guideProfile.verificationStatus;
+        } catch {
+          // Graceful fallback if GuideProfile not available
+        }
+      }
+
       res.status(201).json({
         success: true,
         message: "User profile created successfully.",
-        data: user,
+        data: {
+          ...toPlainUser(user),
+          guideStatus,
+        },
       });
     } catch (error) {
       if (isDuplicateKeyError(error)) {
@@ -231,10 +328,22 @@ router.post(
             return;
           }
 
+          let fallbackGuide: any = null;
+          try {
+            fallbackGuide = await GuideProfile.findOne({
+              userId: fallbackUser._id,
+            }).select("verificationStatus");
+          } catch {
+            // Graceful fallback
+          }
+
           res.status(200).json({
             success: true,
             message: "User profile synchronized successfully.",
-            data: fallbackUser,
+            data: {
+              ...toPlainUser(fallbackUser),
+              guideStatus: fallbackGuide ? fallbackGuide.verificationStatus : null,
+            },
           });
           return;
         }

@@ -14,7 +14,12 @@ interface AuthContextValue {
   loading: boolean;
   error: string | null;
   signIn: (email: string, password: string) => Promise<AuthSession>;
-  register: (name: string, email: string, password: string) => Promise<AuthSession>;
+  register: (
+    name: string,
+    email: string,
+    password: string,
+    accountType?: "traveller" | "guide",
+  ) => Promise<AuthSession>;
   signOut: () => Promise<void>;
 }
 
@@ -76,10 +81,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  async function register(name: string, email: string, password: string) {
+  async function register(
+    name: string,
+    email: string,
+    password: string,
+    accountType: "traveller" | "guide" = "traveller",
+  ) {
     setError(null);
     try {
-      const nextSession = await firebaseAuthService.register(name, email, password);
+      const nextSession = await firebaseAuthService.register(
+        name,
+        email,
+        password,
+        accountType,
+      );
       setSession(nextSession);
       return nextSession;
     } catch (authError: unknown) {

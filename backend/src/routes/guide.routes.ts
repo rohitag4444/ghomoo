@@ -641,6 +641,38 @@ router.get(
   },
 );
 
+// Get all guide applications with optional status filter (admin only)
+router.get(
+  "/applications",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { status } = req.query;
+      const query: Record<string, any> = {};
+      if (status && status !== "all" && ["pending", "approved", "rejected"].includes(status as string)) {
+        query.verificationStatus = status;
+      }
+      const applications = await GuideProfile.find(query)
+        .sort({ createdAt: -1 })
+        .populate("userId", "name email");
+
+      res.status(200).json({
+        success: true,
+        count: applications.length,
+        applications,
+      });
+    } catch (error) {
+      console.error("Fetch guide applications error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to fetch guide applications",
+      });
+    }
+  },
+);
+
 // Get pending applications (admin only)
 router.get(
   "/applications/pending",

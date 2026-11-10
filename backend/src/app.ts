@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import requireAuth from "./middleware/auth";
 import type { AuthenticatedRequest } from "./middleware/auth";
@@ -12,7 +12,23 @@ import bookingRoutes from "./routes/booking.routes";
 import reviewRoutes from "./routes/review.routes";
 import propertyRoutes from "./routes/property.routes";
 import propertyBookingRoutes from "./routes/propertyBooking.routes";
-app.use(cors());
+import guideRequestRoutes from "./routes/guideRequest.routes";
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps, curl, or same-origin)
+      if (!origin) return callback(null, true);
+      // Allow localhost and local dev origins
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, true);
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  })
+);
 app.use(express.json());
 app.use("/api/users", userRoutes);
 app.use("/api/guides", guideRoutes);
@@ -23,6 +39,7 @@ app.use("/api/bookings", bookingRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/properties", propertyRoutes);
 app.use("/api/property-bookings", propertyBookingRoutes);
+app.use("/api/guide-requests", guideRequestRoutes);
 
 app.get("/health", (_req, res) => {
   res.status(200).json({

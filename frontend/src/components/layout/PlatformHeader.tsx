@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/src/context/AuthContext";
 
@@ -11,6 +12,8 @@ const navigation = [
 ];
 
 export default function PlatformHeader() {
+  const pathname = usePathname();
+  const isAuthPage = pathname === "/login" || pathname === "/signup";
   const [menuOpen, setMenuOpen] = useState(false);
   const { session, loading, signOut } = useAuth();
   const dashboardHref =
@@ -49,12 +52,16 @@ export default function PlatformHeader() {
               {item.label}
             </Link>
           ))}
-          <Link href="/search" onClick={() => setMenuOpen(false)}>Search</Link>
-          <Link href="/wishlist" onClick={() => setMenuOpen(false)}>Saved</Link>
+          {!isAuthPage ? (
+            <>
+              <Link href="/search" onClick={() => setMenuOpen(false)}>Search</Link>
+              <Link href="/wishlist" onClick={() => setMenuOpen(false)}>Saved</Link>
+            </>
+          ) : null}
           {session ? (
             <>
               <Link href={dashboardHref} onClick={() => setMenuOpen(false)}>
-                {session.user.role === "admin" ? "Admin Review" : "Dashboard"}
+                Dashboard
               </Link>
               <button
                 className="platform-nav-signout"

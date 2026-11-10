@@ -73,7 +73,11 @@ function useGuideProfile() {
 
   useEffect(() => {
     if (authLoading) return;
-    if (session?.user.role === "guide") {
+    if (
+      session?.user.role === "guide" ||
+      session?.user.guideStatus === "pending" ||
+      session?.user.guideStatus === "rejected"
+    ) {
       const timer = window.setTimeout(() => {
         void loadProfile();
       }, 0);
@@ -94,6 +98,7 @@ function useGuideProfile() {
 // =========================================================================
 export function GuideOverview() {
   const { profile, loading: profileLoading, error: profileError, session } = useGuideProfile();
+  const { signOut } = useAuth();
   const [stats, setStats] = useState<GuideStats | null>(null);
   const [bookings, setBookings] = useState<PopulatedBooking[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(true);
@@ -142,27 +147,162 @@ export function GuideOverview() {
   }
 
   if (!profile || profile.verificationStatus !== "approved") {
+    const isRejected = profile?.verificationStatus === "rejected";
+    const submittedDate = profile?.createdAt
+      ? new Date(profile.createdAt).toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })
+      : "Recently";
+
     return (
       <div className="dashboard-view">
-        <div className="dashboard-panel" style={{ padding: "2rem" }}>
-          <span className="platform-eyebrow">Application Status</span>
-          <h2>
-            {profile?.verificationStatus === "rejected"
-              ? "Guide Application Not Approved"
-              : "Application Pending Admin Review"}
-          </h2>
-          <p style={{ marginTop: "0.5rem" }}>
-            {profile?.verificationStatus === "rejected"
-              ? profile.verificationNote
-                ? `Review note: "${profile.verificationNote}"`
-                : "Your guide application was reviewed and could not be approved at this time."
-              : "Your guide application has been received and is awaiting approval by an administrator. Once approved, you will have full access to manage experiences and bookings."}
-          </p>
-          <div style={{ marginTop: "1.5rem" }}>
-            <Link className="platform-button platform-button-primary" href="/become-a-guide">
-              Check Application Status <span aria-hidden="true">↗</span>
-            </Link>
+        <div className="dashboard-subheading">
+          <div>
+            <span className="platform-eyebrow">
+              {isRejected ? "Application Evaluation" : "Guide Partner Status"}
+            </span>
+            <h2>
+              {isRejected
+                ? "Guide Application Not Approved"
+                : "Application Pending Admin Approval"}
+            </h2>
           </div>
+          <span
+            className={`dashboard-status-badge ${
+              isRejected ? "badge-danger" : "badge-warning"
+            }`}
+          >
+            {isRejected ? "Not approved" : "Pending approval"}
+          </span>
+        </div>
+
+        <section className="dashboard-panel" style={{ padding: "1.75rem", marginBottom: "1.5rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
+            <div>
+              <h3>Welcome, {session?.user.name}</h3>
+              <p style={{ color: "var(--platform-muted)", fontSize: "14px", marginTop: "4px" }}>
+                {isRejected
+                  ? "Your guide partner application has been reviewed by the Ghoomo platform administration."
+                  : "Your guide profile is securely registered and awaiting review by the platform administration team."}
+              </p>
+            </div>
+            <div style={{ background: "#f8f7f2", padding: "8px 14px", borderRadius: "6px", fontSize: "13px" }}>
+              <strong>Submission Date:</strong> {submittedDate}
+            </div>
+          </div>
+
+          {isRejected ? (
+            <div
+              style={{
+                marginTop: "1.25rem",
+                padding: "1rem 1.25rem",
+                background: "#fdf2f0",
+                border: "1px solid #f3c7c3",
+                borderRadius: "6px",
+                color: "#b8483b",
+              }}
+            >
+              <strong>Reviewer Note:</strong>
+              <p style={{ marginTop: "4px", fontSize: "14px" }}>
+                {profile?.verificationNote || "Application requirements were not fully satisfied."}
+              </p>
+              <p style={{ fontSize: "12px", marginTop: "8px", opacity: 0.85 }}>
+                Per platform security rules, applications cannot be resubmitted directly. If you have questions or updated credentials, contact support@ghoomo.com.
+              </p>
+            </div>
+          ) : (
+            <div
+              style={{
+                marginTop: "1.25rem",
+                padding: "1rem 1.25rem",
+                background: "#fff9f2",
+                border: "1px solid #ffe8cc",
+                borderRadius: "6px",
+                color: "#995200",
+                fontSize: "14px",
+                lineHeight: "1.6",
+              }}
+            >
+              <strong>What happens next?</strong>
+              <p style={{ marginTop: "4px" }}>
+                Our team reviews each local guide&apos;s location and background to maintain a high quality experience for travellers. Full guide functionality—including publishing paid experiences, managing bookings, receiving traveller requests, and updating availability—will unlock automatically once verified.
+              </p>
+            </div>
+          )}
+        </section>
+
+        {profile ? (
+          <section className="dashboard-panel" style={{ padding: "1.75rem", marginBottom: "1.5rem" }}>
+            <h3 style={{ marginBottom: "1rem" }}>Submitted Application Details</h3>
+            <div className="form-grid-two" style={{ gap: "1rem" }}>
+              <div>
+                <span style={{ fontSize: "12px", color: "var(--platform-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Primary Location
+                </span>
+                <p style={{ fontWeight: 500, marginTop: "2px" }}>
+                  {profile.location || profile.city || "Not specified"}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: "12px", color: "var(--platform-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Contact Phone
+                </span>
+                <p style={{ fontWeight: 500, marginTop: "2px" }}>
+                  {profile.phone || "Not specified"}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: "12px", color: "var(--platform-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Languages Spoken
+                </span>
+                <p style={{ fontWeight: 500, marginTop: "2px" }}>
+                  {profile.languages?.length ? profile.languages.join(", ") : "English"}
+                </p>
+              </div>
+              <div>
+                <span style={{ fontSize: "12px", color: "var(--platform-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Experience
+                </span>
+                <p style={{ fontWeight: 500, marginTop: "2px" }}>
+                  {profile.experienceYears ? `${profile.experienceYears} years` : "Emerging guide"}
+                </p>
+              </div>
+            </div>
+            {profile.bio ? (
+              <div style={{ marginTop: "1rem", borderTop: "1px solid #f0ede4", paddingTop: "1rem" }}>
+                <span style={{ fontSize: "12px", color: "var(--platform-muted)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Guide Biography
+                </span>
+                <p style={{ marginTop: "4px", fontSize: "14px", lineHeight: "1.6", color: "#444" }}>
+                  {profile.bio}
+                </p>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
+          {!isRejected ? (
+            <Link className="platform-button platform-button-primary" href="/become-a-guide">
+              Edit application details <span aria-hidden="true">↗</span>
+            </Link>
+          ) : null}
+          <Link className="platform-button platform-button-secondary" href="/guide-dashboard/profile">
+            Profile details
+          </Link>
+          <Link className="platform-button platform-button-secondary" href="/guide-dashboard/settings">
+            Account settings
+          </Link>
+          <button
+            type="button"
+            className="platform-button platform-button-secondary"
+            onClick={() => void signOut()}
+            style={{ marginLeft: "auto" }}
+          >
+            Sign out
+          </button>
         </div>
       </div>
     );
@@ -184,9 +324,14 @@ export function GuideOverview() {
             {profile.location || profile.city || "your city"}.
           </p>
         </div>
-        <Link className="platform-button platform-button-primary" href="/guide-dashboard/experiences">
-          Manage experiences <span aria-hidden="true">↗</span>
-        </Link>
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <Link className="platform-button platform-button-primary" href="/guide-dashboard/experiences">
+            Manage experiences <span aria-hidden="true">↗</span>
+          </Link>
+          <Link className="platform-button platform-button-secondary" href="/guide-dashboard/requests">
+            Traveller requests <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
       </div>
 
       <div className="dashboard-metrics">

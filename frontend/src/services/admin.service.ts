@@ -41,6 +41,14 @@ export interface ReviewApplicationResponse {
 }
 
 export const adminService = {
+  getApplications(status?: "all" | "pending" | "approved" | "rejected", token?: string) {
+    const query = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+    return apiFetch<PendingApplicationsResponse>(
+      `/guides/applications${query}`,
+      { token }
+    );
+  },
+
   getPendingApplications(token?: string) {
     return apiFetch<PendingApplicationsResponse>(
       "/guides/applications/pending",
