@@ -53,7 +53,16 @@ All 11 phases requested for the Ghomoo travel marketplace platform are completed
 | `/guide-dashboard` | Authenticated (Guide/Pending) | Pending application view OR Guide performance overview |
 | `/guide-dashboard/requests` | Authenticated (Approved Guide) | Browse and atomically accept open traveller requests |
 | `/guide-dashboard/experiences` | Authenticated (Approved Guide) | Create, edit, and archive experience listings |
+| `/hotels` | Public | Explore verified hotels, filter by type/price/amenity, sort |
+| `/hotels/[id]` | Public | Stay details, photo gallery, policies, and booking widget |
+| `/list-your-hotel` | Public / Authenticated | Onboarding & 7-step listing form with draft auto-save |
+| `/hotel-dashboard` | Authenticated (Owner / Admin) | Owner overview metrics, earnings, and recent reservations |
+| `/hotel-dashboard/properties` | Authenticated (Owner / Admin) | Manage listed stays, approval status, and public links |
+| `/hotel-dashboard/bookings` | Authenticated (Owner / Admin) | Review guest reservation inquiries, accept or decline |
+| `/dashboard/stays` | Authenticated (Traveller) | Stay history, booking reference voucher, and cancellation |
+| `/booking/property/confirmation/[id]` | Authenticated (Traveller) | Confirmed reservation voucher with reference GH-P-XXXXXXXX |
 | `/admin/guide-applications` | Authenticated (Admin) | Review, filter, approve, and reject guide applications |
+| `/admin/properties` | Authenticated (Admin) | Review, filter, approve, and reject hotel/stay listings |
 
 
 

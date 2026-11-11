@@ -43,10 +43,10 @@ router.post(
         return;
       }
 
-      if (user.role !== "traveller") {
+      if (user.role === "admin") {
         res.status(403).json({
           success: false,
-          message: "Only traveller accounts can create bookings",
+          message: "Admin accounts cannot create property bookings",
         });
         return;
       }
@@ -252,7 +252,7 @@ router.get(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "owner",
+        role: { $in: ["owner", "admin"] },
         accountStatus: "active",
         isActive: true,
       }).select("_id");
@@ -360,7 +360,7 @@ router.patch(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "owner",
+        role: { $in: ["owner", "admin"] },
         accountStatus: "active",
         isActive: true,
       }).select("_id");
@@ -497,7 +497,7 @@ router.get(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "traveller",
+        role: { $in: ["traveller", "owner", "guide"] },
         accountStatus: "active",
         isActive: true,
       }).select("_id");
@@ -505,7 +505,7 @@ router.get(
       if (!user) {
         res.status(403).json({
           success: false,
-          message: "An active traveller account is required",
+          message: "An active user account is required",
         });
         return;
       }
@@ -560,6 +560,79 @@ router.get(
   },
 );
 
+// GET /api/property-bookings/my/:id
+// Traveller can view a single booking by ID.
+router.get(
+  "/my/:id",
+  requireAuth,
+  requireActiveUser,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.uid) {
+        res.status(401).json({
+          success: false,
+          message: "Authentication is required",
+        });
+        return;
+      }
+
+      const id = getParam(req.params.id);
+
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid booking ID",
+        });
+        return;
+      }
+
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+        role: { $in: ["traveller", "owner", "guide", "admin"] },
+        accountStatus: "active",
+        isActive: true,
+      }).select("_id role");
+
+      if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "An active user account is required",
+        });
+        return;
+      }
+
+      const filter =
+        user.role === "admin"
+          ? { _id: id }
+          : { _id: id, travellerId: user._id };
+
+      const booking = await PropertyBooking.findOne(filter)
+        .populate("propertyId", "name location propertyType photos pricePerDay policies")
+        .populate("travellerId", "name email");
+
+      if (!booking) {
+        res.status(404).json({
+          success: false,
+          message: "Booking not found",
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        booking,
+      });
+    } catch (error) {
+      console.error("Fetch booking by id error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to fetch booking",
+      });
+    }
+  },
+);
+
 // PATCH /api/property-bookings/my/:id/cancel
 // Traveller can cancel their own pending or confirmed booking.
 router.patch(
@@ -588,7 +661,7 @@ router.patch(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "traveller",
+        role: { $in: ["traveller", "owner", "guide"] },
         accountStatus: "active",
         isActive: true,
       }).select("_id");
@@ -596,7 +669,7 @@ router.patch(
       if (!user) {
         res.status(403).json({
           success: false,
-          message: "An active traveller account is required",
+          message: "An active user account is required",
         });
         return;
       }

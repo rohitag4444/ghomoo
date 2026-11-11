@@ -7,6 +7,7 @@ import requireAuth, {
 import requireActiveUser from "../middleware/requireActiveUser";
 import requireAdmin from "../middleware/requireAdmin";
 import Property from "../models/Property";
+import PropertyBooking from "../models/PropertyBooking";
 import User from "../models/User";
 
 const router = Router();
@@ -18,6 +19,13 @@ const propertyTypes = [
   "private_room",
   "budget_hotel",
   "hostel",
+  "hotel",
+  "resort",
+  "villa",
+  "cottage",
+  "apartment",
+  "heritage",
+  "other",
 ] as const;
 
 const getParam = (value: string | string[]): string =>
@@ -161,12 +169,22 @@ router.get(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "owner",
         accountStatus: "active",
         isActive: true,
-      }).select("_id");
+      });
 
       if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "An active user account is required",
+        });
+        return;
+      }
+
+      if (user.role === "traveller") {
+        user.role = "owner";
+        await user.save();
+      } else if (user.role !== "owner" && user.role !== "admin") {
         res.status(403).json({
           success: false,
           message: "An active owner account is required",
@@ -188,6 +206,86 @@ router.get(
       res.status(500).json({
         success: false,
         message: "Unable to fetch owner properties",
+      });
+    }
+  },
+);
+
+// GET /api/properties/owner/stats
+// Owner-only: get aggregated dashboard statistics for owned properties.
+router.get(
+  "/owner/stats",
+  requireAuth,
+  requireActiveUser,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.uid) {
+        res.status(401).json({
+          success: false,
+          message: "Authentication is required",
+        });
+        return;
+      }
+
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+        accountStatus: "active",
+        isActive: true,
+      }).select("_id role");
+
+      if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "An active account is required",
+        });
+        return;
+      }
+
+      const properties = await Property.find({ ownerId: user._id }).select(
+        "_id verificationStatus pricePerDay"
+      );
+
+      const propertyIds = properties.map((p) => p._id);
+      const totalProperties = properties.length;
+      const approvedProperties = properties.filter(
+        (p) => p.verificationStatus === "approved"
+      ).length;
+      const pendingProperties = properties.filter(
+        (p) => p.verificationStatus === "pending"
+      ).length;
+
+      const bookings = await PropertyBooking.find({
+        propertyId: { $in: propertyIds },
+      }).select("status totalPrice");
+
+      const totalBookings = bookings.length;
+      const pendingBookings = bookings.filter(
+        (b) => b.status === "pending"
+      ).length;
+      const confirmedBookings = bookings.filter(
+        (b) => b.status === "confirmed"
+      ).length;
+      const totalEarnings = bookings
+        .filter((b) => b.status === "confirmed")
+        .reduce((sum, b) => sum + (b.totalPrice || 0), 0);
+
+      res.status(200).json({
+        success: true,
+        stats: {
+          totalProperties,
+          approvedProperties,
+          pendingProperties,
+          totalBookings,
+          pendingBookings,
+          confirmedBookings,
+          totalEarnings,
+        },
+      });
+    } catch (error) {
+      console.error("Fetch owner property stats error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to calculate property statistics",
       });
     }
   },
@@ -254,12 +352,22 @@ router.post(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "owner",
         accountStatus: "active",
         isActive: true,
-      }).select("_id");
+      });
 
       if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "An active user account is required",
+        });
+        return;
+      }
+
+      if (user.role === "traveller") {
+        user.role = "owner";
+        await user.save();
+      } else if (user.role !== "owner" && user.role !== "admin") {
         res.status(403).json({
           success: false,
           message: "An active owner account is required",
@@ -429,6 +537,71 @@ checkOutTime:
   },
 );
 
+// GET /api/properties/admin/properties
+// Admin-only: list all properties with optional status filter.
+router.get(
+  "/admin/properties",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { status } = req.query;
+      const query: Record<string, unknown> = {};
+      if (
+        status &&
+        status !== "all" &&
+        ["pending", "approved", "rejected"].includes(status as string)
+      ) {
+        query.verificationStatus = status;
+      }
+      const properties = await Property.find(query)
+        .populate("ownerId", "name email profilePhotoUrl")
+        .sort({ createdAt: -1 });
+
+      res.status(200).json({
+        success: true,
+        count: properties.length,
+        properties,
+      });
+    } catch (error) {
+      console.error("Admin fetch properties error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to fetch properties",
+      });
+    }
+  }
+);
+
+// GET /api/properties/admin/pending
+// Admin-only: list pending properties awaiting evaluation.
+router.get(
+  "/admin/pending",
+  requireAuth,
+  requireAdmin,
+  async (_req, res) => {
+    try {
+      const properties = await Property.find({
+        verificationStatus: "pending",
+      })
+        .populate("ownerId", "name email profilePhotoUrl")
+        .sort({ createdAt: 1 });
+
+      res.status(200).json({
+        success: true,
+        count: properties.length,
+        properties,
+      });
+    } catch (error) {
+      console.error("Admin fetch pending properties error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to fetch pending properties",
+      });
+    }
+  }
+);
+
 // PATCH /api/properties/:id/review
 // Admin-only: approve or reject a property.
 router.patch(
@@ -543,12 +716,22 @@ router.patch(
 
       const user = await User.findOne({
         firebaseUid: req.uid,
-        role: "owner",
         accountStatus: "active",
         isActive: true,
-      }).select("_id");
+      });
 
       if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "An active user account is required",
+        });
+        return;
+      }
+
+      if (user.role === "traveller") {
+        user.role = "owner";
+        await user.save();
+      } else if (user.role !== "owner" && user.role !== "admin") {
         res.status(403).json({
           success: false,
           message: "An active owner account is required",
