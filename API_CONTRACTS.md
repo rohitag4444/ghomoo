@@ -193,3 +193,133 @@ Approved guide accepts or declines an open request.
   Returned if another guide accepted the request in a race condition:
   `{ "success": false, "message": "This request has already been accepted by another guide." }`
 
+---
+
+## 5. Hotel & Property Listings (`/api/properties`)
+
+### `GET /api/properties`
+Public catalog search for approved and active properties.
+- **Auth Required**: No (Public)
+- **Query Params**:
+  - `search`: Full text search matching title, city, state, description.
+  - `city`: Filter by city.
+  - `propertyType`: Filter by type (`hotel`, `resort`, `villa`, `homestay`, `cottage`, `apartment`, `heritage`, `other`, etc.).
+  - `minGuests`, `maxPrice`: Numerical filter constraints.
+  - `page`, `limit`: Standard pagination.
+- **Success (200 OK)**: `{ "success": true, "properties": [...], "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 } }`
+
+### `GET /api/properties/:id`
+Public endpoint to retrieve complete stay details for `/hotels/[id]`.
+- **Auth Required**: No (Public)
+- **Success (200 OK)**: `{ "success": true, "property": { ... } }`
+- **Error (404 Not Found)**: If property does not exist or is inactive.
+
+### `POST /api/properties`
+Allows a partner/owner to submit a new property for administrative review. Automatically promotes travellers to the `"owner"` role.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`)
+- **Body**:
+```json
+{
+  "name": "Himalayan Pine Villa",
+  "propertyType": "villa",
+  "description": "Serene boutique mountain stay surrounded by pine forests.",
+  "address": "Old Manali Road",
+  "city": "Manali",
+  "state": "Himachal Pradesh",
+  "country": "India",
+  "postalCode": "175131",
+  "pricePerDay": 8500,
+  "maxGuests": 6,
+  "amenities": ["Free High-Speed WiFi", "Mountain View"],
+  "images": ["https://images.unsplash.com/..."],
+  "checkInTime": "14:00",
+  "checkOutTime": "11:00"
+}
+```
+- **Success (201 Created)**: Returns created property with `verificationStatus: "pending"`.
+
+### `GET /api/properties/owner/me`
+Retrieves properties submitted by the authenticated host.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`, role `"owner" | "admin" | "traveller"`)
+- **Success (200 OK)**: `{ "success": true, "properties": [...] }`
+
+### `GET /api/properties/owner/stats`
+Computes aggregated metrics for the owner dashboard.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`)
+- **Success (200 OK)**:
+```json
+{
+  "success": true,
+  "stats": {
+    "totalProperties": 2,
+    "approvedProperties": 1,
+    "pendingProperties": 1,
+    "totalBookings": 4,
+    "confirmedBookings": 3,
+    "pendingBookings": 1,
+    "totalEarnings": 68000
+  }
+}
+```
+
+### `GET /api/properties/admin/properties`
+Admin portal endpoint to inspect properties with optional status filtering.
+- **Auth Required**: Yes (`requireAuth`, `requireAdmin`)
+- **Query Params**: `status=pending|approved|rejected|all`
+- **Success (200 OK)**: `{ "success": true, "count": 2, "properties": [...] }`
+
+### `PATCH /api/properties/:id/review`
+Admin approves or rejects a property listing.
+- **Auth Required**: Yes (`requireAuth`, `requireAdmin`)
+- **Body**: `{ "decision": "approved" | "rejected", "note": "Optional feedback" }`
+- **Success (200 OK)**: `{ "success": true, "message": "Property status updated", "property": { ... } }`
+
+---
+
+## 6. Property Reservations (`/api/property-bookings`)
+
+### `POST /api/property-bookings`
+Traveller books a property for specific check-in and check-out dates. Atomically validates date range, checks against conflicting reservations, and computes trusted pricing on the server ($N \times \text{pricePerDay}$).
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`)
+- **Body**:
+```json
+{
+  "propertyId": "6724...",
+  "checkIn": "2026-12-01",
+  "checkOut": "2026-12-05",
+  "guests": 2,
+  "specialRequests": "Quiet room on upper floor"
+}
+```
+- **Success (201 Created)**: Returns `{ "success": true, "message": "Booking request created successfully", "booking": { ... } }` with unique reference `GH-P-XXXXXXXX`.
+- **Conflict (409 Conflict)**: If overlapping confirmed reservation exists for the requested dates.
+
+### `GET /api/property-bookings/my`
+Retrieves all stays booked by the authenticated traveller.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`)
+- **Success (200 OK)**: `{ "success": true, "bookings": [...], "pagination": { ... } }`
+
+### `GET /api/property-bookings/my/:id`
+Retrieves a single stay booking by ID for itinerary view or confirmation receipt.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`)
+- **Success (200 OK)**: `{ "success": true, "booking": { ... } }`
+
+### `PATCH /api/property-bookings/my/:id/cancel`
+Traveller cancels an upcoming or pending reservation. Enforces strict IDOR prevention.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`)
+- **Body**: `{ "reason": "Trip schedule changed" }`
+- **Success (200 OK)**: `{ "success": true, "message": "Booking cancelled successfully", "booking": { ... } }`
+
+### `GET /api/property-bookings/owner`
+Retrieves all guest booking requests for properties owned by the host.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`, role `"owner" | "admin"`)
+- **Success (200 OK)**: `{ "success": true, "bookings": [...], "pagination": { ... } }`
+
+### `PATCH /api/property-bookings/owner/:id/respond`
+Host accepts or rejects a pending booking request.
+- **Auth Required**: Yes (`requireAuth`, `requireActiveUser`, role `"owner" | "admin"`)
+- **Body**: `{ "decision": "confirmed" | "rejected" }`
+- **Success (200 OK)**: `{ "success": true, "message": "Booking confirmed successfully", "booking": { ... } }`
+- **Conflict (409 Conflict)**: If booking expired or already confirmed by another operation.
+
+

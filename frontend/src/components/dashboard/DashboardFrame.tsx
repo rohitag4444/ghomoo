@@ -8,6 +8,7 @@ import DemoNotifications from "@/src/components/common/DemoNotifications";
 const travellerLinks = [
   { href: "/dashboard", label: "Overview", icon: "⌂" },
   { href: "/dashboard/bookings", label: "My bookings", icon: "▣" },
+  { href: "/dashboard/stays", label: "Hotel stays", icon: "⌂" },
   { href: "/dashboard/requests", label: "Guide requests", icon: "⚑" },
   { href: "/dashboard/wishlist", label: "Wishlist", icon: "♡" },
   { href: "/dashboard/reviews", label: "My reviews", icon: "★" },
@@ -32,7 +33,25 @@ const pendingGuideLinks = [
   { href: "/guide-dashboard/settings", label: "Settings", icon: "⚙" },
 ];
 
-export default function DashboardFrame({ role, title, eyebrow, children }: { role: "traveller" | "guide"; title: string; eyebrow: string; children: React.ReactNode }) {
+const hotelOwnerLinks = [
+  { href: "/hotel-dashboard", label: "Overview", icon: "⌂" },
+  { href: "/hotel-dashboard/properties", label: "My properties", icon: "✦" },
+  { href: "/hotel-dashboard/bookings", label: "Reservations", icon: "▣" },
+  { href: "/hotel-dashboard/profile", label: "Profile", icon: "◉" },
+  { href: "/hotel-dashboard/settings", label: "Settings", icon: "⚙" },
+];
+
+export default function DashboardFrame({
+  role,
+  title,
+  eyebrow,
+  children,
+}: {
+  role: "traveller" | "guide" | "owner";
+  title: string;
+  eyebrow: string;
+  children: React.ReactNode;
+}) {
   const pathname = usePathname();
   const { session, loading, error } = useAuth();
 
@@ -41,24 +60,60 @@ export default function DashboardFrame({ role, title, eyebrow, children }: { rol
   const isRejectedGuide = session?.user.guideStatus === "rejected";
   const hasGuideAccess = isApprovedGuide || isPendingGuide || isRejectedGuide;
 
-  const links =
-    role === "guide"
-      ? isApprovedGuide
-        ? guideLinks
-        : pendingGuideLinks
-      : travellerLinks;
+  const isOwner = session?.user.role === "owner" || session?.user.role === "admin";
 
-  if (loading) return <main className="platform-container dashboard-access"><span className="platform-eyebrow">A private corner of Ghoomo</span><h1>Loading your dashboard.</h1><p>We are verifying your account.</p></main>;
-  if (error) return <main className="platform-container dashboard-access"><span className="platform-eyebrow">Authentication unavailable</span><h1>We could not verify your account.</h1><p>{error}</p><Link className="platform-button platform-button-primary" href="/login">Return to sign in <span aria-hidden="true">↗</span></Link></main>;
-  if (!session) return <main className="platform-container dashboard-access"><span className="platform-eyebrow">A private corner of Ghoomo</span><h1>Sign in to see your dashboard.</h1><p>Your dashboard is protected by your Firebase account and backend profile.</p><Link className="platform-button platform-button-primary" href="/login">Open sign in <span aria-hidden="true">↗</span></Link></main>;
+  let links = travellerLinks;
+  if (role === "guide") {
+    links = isApprovedGuide ? guideLinks : pendingGuideLinks;
+  } else if (role === "owner") {
+    links = hotelOwnerLinks;
+  }
 
-  // Check access based on role
+  if (loading) {
+    return (
+      <main className="platform-container dashboard-access">
+        <span className="platform-eyebrow">A private corner of Ghoomo</span>
+        <h1>Loading your dashboard.</h1>
+        <p>We are verifying your account.</p>
+      </main>
+    );
+  }
+
+  if (error) {
+    return (
+      <main className="platform-container dashboard-access">
+        <span className="platform-eyebrow">Authentication unavailable</span>
+        <h1>We could not verify your account.</h1>
+        <p>{error}</p>
+        <Link className="platform-button platform-button-primary" href="/login">
+          Return to sign in <span aria-hidden="true">↗</span>
+        </Link>
+      </main>
+    );
+  }
+
+  if (!session) {
+    return (
+      <main className="platform-container dashboard-access">
+        <span className="platform-eyebrow">A private corner of Ghoomo</span>
+        <h1>Sign in to see your dashboard.</h1>
+        <p>Your dashboard is protected by your Firebase account and backend profile.</p>
+        <Link className="platform-button platform-button-primary" href="/login">
+          Open sign in <span aria-hidden="true">↗</span>
+        </Link>
+      </main>
+    );
+  }
+
+  // Guide role access guard
   if (role === "guide" && !hasGuideAccess) {
     return (
       <main className="platform-container dashboard-access">
         <span className="platform-eyebrow">Different route, same account</span>
         <h1>This is a guide dashboard.</h1>
-        <p>Your current account is registered as a traveller. If you wish to guide with us, submit a guide application.</p>
+        <p>
+          Your current account is registered as a {session.user.role}. If you wish to guide with us, submit a guide application.
+        </p>
         <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>
           <Link className="platform-button platform-button-primary" href="/become-a-guide">
             Become a guide <span aria-hidden="true">↗</span>
@@ -93,27 +148,107 @@ export default function DashboardFrame({ role, title, eyebrow, children }: { rol
     );
   }
 
-  if (role === "traveller" && session.user.role !== "traveller" && session.user.role !== "admin") {
+  // Owner role access guard
+  if (role === "owner" && !isOwner) {
     return (
       <main className="platform-container dashboard-access">
-        <span className="platform-eyebrow">Different route, same account</span>
-        <h1>This is a traveller dashboard.</h1>
-        <p>Your account is registered as a {session.user.role}.</p>
-        <Link className="platform-button platform-button-secondary" href="/guide-dashboard">
-          Go to guide dashboard <span aria-hidden="true">↗</span>
-        </Link>
+        <span className="platform-eyebrow">Partner Onboarding</span>
+        <h1>Hotel Partner Dashboard</h1>
+        <p>
+          Your current account is registered as a {session.user.role}. To list your property and manage bookings, submit your hotel details.
+        </p>
+        <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>
+          <Link className="platform-button platform-button-primary" href="/list-your-hotel">
+            List your hotel <span aria-hidden="true">↗</span>
+          </Link>
+          <Link className="platform-button platform-button-secondary" href="/dashboard">
+            Go to traveller dashboard <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
       </main>
     );
   }
 
   const roleLabel =
-    role === "guide"
-      ? isApprovedGuide
-        ? "Local guide"
-        : isPendingGuide
-          ? "Guide Applicant (Pending)"
-          : "Guide Applicant"
-      : "Traveller";
+    role === "owner"
+      ? session.user.role === "admin"
+        ? "Platform Admin (Owner View)"
+        : "Property Owner"
+      : role === "guide"
+        ? isApprovedGuide
+          ? "Local guide"
+          : isPendingGuide
+            ? "Guide Applicant (Pending)"
+            : "Guide Applicant"
+        : "Traveller";
 
-  return <main className="platform-container dashboard-page"><div className="dashboard-heading"><div><span className="platform-eyebrow">{eyebrow}</span><h1>{title}</h1><p>Authenticated workspace · Firebase and backend permissions protect this account.</p></div><div className="dashboard-heading-actions"><DemoNotifications /><div className="dashboard-avatar" aria-hidden="true">{session.user.name.charAt(0)}</div></div></div><div className="dashboard-layout"><aside className="dashboard-sidebar"><div className="dashboard-user"><div className="dashboard-user-avatar">{session.user.name.charAt(0)}</div><div><strong>{session.user.name}</strong><span>{roleLabel}</span></div></div><nav aria-label={`${role} dashboard navigation`}>{links.map((link) => <Link className={pathname === link.href ? "dashboard-link-active" : ""} href={link.href} key={link.href}><span aria-hidden="true">{link.icon}</span>{link.label}</Link>)}</nav>{role === "guide" ? <div className="dashboard-demo-note"><span aria-hidden="true">✓</span><p>{isApprovedGuide ? "Live Guide Space" : "Pending Application"}<br /><small>{isApprovedGuide ? "Backed by MongoDB & Firebase." : "Awaiting admin verification."}</small></p></div> : <div className="dashboard-demo-note"><span aria-hidden="true">◌</span><p>Live Traveller Space<br /><small>Backed by MongoDB & Firebase.</small></p></div>}</aside><section className="dashboard-content">{children}</section></div></main>;
+  return (
+    <main className="platform-container dashboard-page">
+      <div className="dashboard-heading">
+        <div>
+          <span className="platform-eyebrow">{eyebrow}</span>
+          <h1>{title}</h1>
+          <p>Authenticated workspace · Firebase and backend permissions protect this account.</p>
+        </div>
+        <div className="dashboard-heading-actions">
+          <DemoNotifications />
+          <div className="dashboard-avatar" aria-hidden="true">
+            {session.user.name.charAt(0)}
+          </div>
+        </div>
+      </div>
+      <div className="dashboard-layout">
+        <aside className="dashboard-sidebar">
+          <div className="dashboard-user">
+            <div className="dashboard-user-avatar">{session.user.name.charAt(0)}</div>
+            <div>
+              <strong>{session.user.name}</strong>
+              <span>{roleLabel}</span>
+            </div>
+          </div>
+          <nav aria-label={`${role} dashboard navigation`}>
+            {links.map((link) => (
+              <Link
+                className={pathname === link.href ? "dashboard-link-active" : ""}
+                href={link.href}
+                key={link.href}
+              >
+                <span aria-hidden="true">{link.icon}</span>
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+          {role === "owner" ? (
+            <div className="dashboard-demo-note">
+              <span aria-hidden="true">✓</span>
+              <p>
+                Live Property Owner Space
+                <br />
+                <small>Backed by MongoDB &amp; Firebase.</small>
+              </p>
+            </div>
+          ) : role === "guide" ? (
+            <div className="dashboard-demo-note">
+              <span aria-hidden="true">✓</span>
+              <p>
+                {isApprovedGuide ? "Live Guide Space" : "Pending Application"}
+                <br />
+                <small>{isApprovedGuide ? "Backed by MongoDB & Firebase." : "Awaiting admin verification."}</small>
+              </p>
+            </div>
+          ) : (
+            <div className="dashboard-demo-note">
+              <span aria-hidden="true">◌</span>
+              <p>
+                Live Traveller Space
+                <br />
+                <small>Backed by MongoDB &amp; Firebase.</small>
+              </p>
+            </div>
+          )}
+        </aside>
+        <section className="dashboard-content">{children}</section>
+      </div>
+    </main>
+  );
 }

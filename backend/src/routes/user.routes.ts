@@ -159,11 +159,12 @@ router.post(
       if (
         (body as Record<string, unknown>).accountType !== undefined &&
         (body as Record<string, unknown>).accountType !== "traveller" &&
-        (body as Record<string, unknown>).accountType !== "guide"
+        (body as Record<string, unknown>).accountType !== "guide" &&
+        (body as Record<string, unknown>).accountType !== "owner"
       ) {
         res.status(400).json({
           success: false,
-          message: 'Account type must be either "traveller" or "guide".',
+          message: 'Account type must be "traveller", "guide", or "owner".',
         });
         return;
       }
@@ -211,6 +212,11 @@ router.post(
         if (existingUser.firebaseUid === req.uid) {
           if (req.emailVerified && !existingUser.emailVerified) {
             existingUser.emailVerified = true;
+            await existingUser.save();
+          }
+
+          if (existingUser.role === "traveller" && (body as Record<string, unknown>).accountType === "owner") {
+            existingUser.role = "owner";
             await existingUser.save();
           }
 
@@ -274,18 +280,25 @@ router.post(
         return;
       }
 
+      const initialRole =
+        (body as Record<string, unknown>).accountType === "owner"
+          ? "owner"
+          : "traveller";
+
       const user = await User.create({
         firebaseUid: req.uid,
         email,
         name:
           typeof (body as Record<string, unknown>).name === "string"
             ? ((body as Record<string, unknown>).name as string).trim()
-            : "Traveller",
+            : (body as Record<string, unknown>).accountType === "owner"
+              ? "Property Owner"
+              : "Traveller",
         profilePhotoUrl:
           typeof (body as Record<string, unknown>).profilePhotoUrl === "string"
             ? ((body as Record<string, unknown>).profilePhotoUrl as string).trim()
             : "",
-        role: "traveller",
+        role: initialRole,
         emailVerified: req.emailVerified === true,
       });
 
@@ -466,6 +479,54 @@ router.patch(
       res.status(500).json({
         success: false,
         message: "Unable to update user profile.",
+      });
+    }
+  }
+);
+
+// Upgrade account to owner (Hotel Owner Onboarding)
+router.post(
+  "/upgrade-owner",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    try {
+      if (!req.uid) {
+        res.status(401).json({
+          success: false,
+          message: "Authentication is required.",
+        });
+        return;
+      }
+
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+        accountStatus: "active",
+        isActive: true,
+      });
+
+      if (!user) {
+        res.status(404).json({
+          success: false,
+          message: "User profile not found.",
+        });
+        return;
+      }
+
+      if (user.role === "traveller") {
+        user.role = "owner";
+        await user.save();
+      }
+
+      res.status(200).json({
+        success: true,
+        message: "Account upgraded to hotel owner successfully.",
+        data: toPlainUser(user),
+      });
+    } catch (error) {
+      console.error("Upgrade owner error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to upgrade account.",
       });
     }
   }

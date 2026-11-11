@@ -98,9 +98,12 @@ npx tsx scripts/test-guide-dashboard-unit.ts
 
 # Guide requests tests (15 tests)
 npx tsx scripts/test-guide-requests-unit.ts
+
+# Property & booking marketplace tests (18 tests)
+npx tsx scripts/test-property-routes-unit.ts
 ```
 
-Total: 75/75 passing tests.
+Total: 93/93 passing tests across all 6 test suites.
 
 ---
 

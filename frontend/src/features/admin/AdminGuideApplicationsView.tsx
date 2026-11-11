@@ -179,6 +179,24 @@ export default function AdminGuideApplicationsView() {
         </div>
       </div>
 
+      {/* Admin Navigation switcher */}
+      <div style={{ display: "flex", gap: "10px", marginBottom: "24px" }}>
+        <Link
+          href="/admin/guide-applications"
+          className="platform-button platform-button-primary"
+          style={{ padding: "8px 16px", fontSize: "13px" }}
+        >
+          Guide Applications
+        </Link>
+        <Link
+          href="/admin/properties"
+          className="platform-button platform-button-secondary"
+          style={{ padding: "8px 16px", fontSize: "13px" }}
+        >
+          Hotel &amp; Property Listings
+        </Link>
+      </div>
+
       {notification ? (
         <div
           style={{

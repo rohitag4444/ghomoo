@@ -8,6 +8,7 @@ import { useAuth } from "@/src/context/AuthContext";
 const navigation = [
   { href: "/explore", label: "Explore" },
   { href: "/experiences", label: "Experiences" },
+  { href: "/hotels", label: "Hotels" },
   { href: "/guides", label: "Local guides" },
 ];
 
@@ -19,9 +20,11 @@ export default function PlatformHeader() {
   const dashboardHref =
     session?.user.role === "admin"
       ? "/admin/guide-applications"
-      : session?.user.role === "guide"
-        ? "/guide-dashboard"
-        : "/dashboard";
+      : session?.user.role === "owner"
+        ? "/hotel-dashboard"
+        : session?.user.role === "guide"
+          ? "/guide-dashboard"
+          : "/dashboard";
 
   return (
     <header className="platform-header">

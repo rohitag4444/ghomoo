@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/src/context/AuthContext";
+import HotelCtaSection from "@/src/components/home/HotelCtaSection";
 
 const destinations = [
   {
@@ -572,6 +573,8 @@ function finishIntro() {
           <small>Guide applications are subject to review.</small>
         </div>
       </section>
+
+      <HotelCtaSection />
 
       <section className="closing-section">
         <span className="eyebrow">NOT JUST ANOTHER TRIP</span>

@@ -72,7 +72,7 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  role: "traveller" | "guide" | "admin";
+  role: "traveller" | "guide" | "owner" | "admin";
   profilePhotoUrl?: string;
   guideStatus?: "pending" | "approved" | "rejected" | null;
 }
@@ -205,4 +205,119 @@ export interface GuideApplication {
   supportingInformation: string;
   status: "submitted" | "under-review" | "approved" | "rejected";
   submittedAt: string;
+}
+
+export type PropertyType =
+  | "homestay"
+  | "pg"
+  | "guest_house"
+  | "private_room"
+  | "budget_hotel"
+  | "hostel"
+  | "hotel"
+  | "resort"
+  | "villa"
+  | "cottage"
+  | "apartment"
+  | "heritage"
+  | "other";
+
+export interface Property {
+  _id: string;
+  id?: string;
+  ownerId:
+    | {
+        _id: string;
+        name: string;
+        email?: string;
+        profilePhotoUrl?: string;
+      }
+    | string;
+  name: string;
+  propertyType: PropertyType;
+  description: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  postalCode?: string;
+  location?: {
+    address?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    pincode?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+  };
+  pricePerDay: number;
+  maxGuests?: number;
+  capacity?: {
+    maxGuests: number;
+    bedrooms: number;
+    bathrooms: number;
+  };
+  amenities: string[];
+  images?: string[];
+  photos?: string[];
+  contactPhone?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  policies?: {
+    checkInTime?: string;
+    checkOutTime?: string;
+    cancellationPolicy?: string;
+    houseRules?: string;
+  };
+  verificationStatus: "pending" | "approved" | "rejected";
+  verificationNote?: string;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PropertyBooking {
+  _id: string;
+  id?: string;
+  bookingReference: string;
+  travellerId:
+    | {
+        _id: string;
+        name: string;
+        email?: string;
+        profilePhotoUrl?: string;
+      }
+    | string;
+  propertyId: Property | string;
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+  days: number;
+  pricePerDay: number;
+  totalPrice: number;
+  currencyCode: string;
+  status:
+    | "pending"
+    | "confirmed"
+    | "rejected"
+    | "cancelled"
+    | "completed"
+    | "expired";
+  specialRequests?: string;
+  expiresAt: string;
+  respondedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PropertyOwnerStats {
+  totalProperties: number;
+  approvedProperties: number;
+  pendingProperties: number;
+  totalBookings: number;
+  pendingBookings: number;
+  confirmedBookings: number;
+  totalEarnings: number;
 }
