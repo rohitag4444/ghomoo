@@ -11,8 +11,7 @@ import { propertyBookingService } from "@/src/services/propertyBooking.service";
 import { formatPrice } from "@/src/utils/format";
 import { ApiError } from "@/src/services/api/client";
 import EmptyState from "@/src/components/common/EmptyState";
-
-const DEFAULT_COVER = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
+import { getSafeHotelImageUrl } from "@/src/utils/image";
 
 /* ------------------------------------------------------------------
    1. OVERVIEW
@@ -289,10 +288,11 @@ export function HotelOwnerPropertiesView() {
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           {properties.map((prop) => {
             const badge = getStatusBadge(prop.verificationStatus);
-            const cover =
-              (prop.photos && prop.photos.length > 0
+            const rawCandidate =
+              prop.photos && prop.photos.length > 0
                 ? prop.photos[0]
-                : prop.images?.[0]) || DEFAULT_COVER;
+                : prop.images?.[0];
+            const cover = getSafeHotelImageUrl(rawCandidate);
             const city = prop.location?.city || prop.city || "India";
             const state = prop.location?.state || prop.state || "";
             const address = prop.location?.address || prop.address || `${city}${state ? `, ${state}` : ""}`;

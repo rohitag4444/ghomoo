@@ -1,19 +1,42 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Property } from "@/src/types/models";
 import { formatPrice } from "@/src/utils/format";
+import {
+  DEFAULT_HOTEL_COVER,
+  getSafeHotelImageUrl,
+} from "@/src/utils/image";
 
 interface PropertyCardProps {
   property: Property;
 }
 
-const DEFAULT_COVER = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
-
 export default function PropertyCard({ property }: PropertyCardProps) {
-  const coverImage = (property.photos && property.photos.length > 0 ? property.photos[0] : property.images?.[0]) || DEFAULT_COVER;
+  const rawCandidate =
+    property.photos && property.photos.length > 0
+      ? property.photos[0]
+      : property.images?.[0];
+
+  const safeInitial = getSafeHotelImageUrl(rawCandidate);
+  const [hasError, setHasError] = useState(false);
+  const [prevCandidate, setPrevCandidate] = useState(rawCandidate);
+
+  if (prevCandidate !== rawCandidate) {
+    setPrevCandidate(rawCandidate);
+    setHasError(false);
+  }
+
+  const coverImage = hasError ? DEFAULT_HOTEL_COVER : safeInitial;
+
   const city = property.location?.city || property.city || "India";
   const state = property.location?.state || property.state || "";
-  const address = property.location?.address || property.address || `${city}${state ? `, ${state}` : ""}`;
+  const address =
+    property.location?.address ||
+    property.address ||
+    `${city}${state ? `, ${state}` : ""}`;
   const maxGuests = property.capacity?.maxGuests ?? property.maxGuests ?? 2;
   const bedrooms = property.capacity?.bedrooms ?? 1;
   const bathrooms = property.capacity?.bathrooms ?? 1;
@@ -32,6 +55,9 @@ export default function PropertyCard({ property }: PropertyCardProps) {
             fill
             sizes="(max-width: 720px) 100vw, (max-width: 1100px) 50vw, 33vw"
             style={{ objectFit: "cover" }}
+            onError={() => {
+              if (!hasError) setHasError(true);
+            }}
           />
           <span
             className="guide-card-location"
