@@ -7,12 +7,14 @@ import type { PropertyBooking, Property } from "@/src/types/models";
 import { propertyBookingService } from "@/src/services/propertyBooking.service";
 import { formatPrice } from "@/src/utils/format";
 import { ApiError } from "@/src/services/api/client";
+import {
+  DEFAULT_HOTEL_COVER,
+  getSafeHotelImageUrl,
+} from "@/src/utils/image";
 
 interface PropertyBookingConfirmationProps {
   bookingId: string;
 }
-
-const DEFAULT_COVER = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
 
 export default function PropertyBookingConfirmation({
   bookingId,
@@ -20,6 +22,7 @@ export default function PropertyBookingConfirmation({
   const [booking, setBooking] = useState<PropertyBooking | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -84,10 +87,14 @@ export default function PropertyBookingConfirmation({
     ? (booking.propertyId as Property)
     : null;
 
-  const coverImage =
-    (property?.photos && property.photos.length > 0
+  const rawCandidate =
+    property?.photos && property.photos.length > 0
       ? property.photos[0]
-      : property?.images?.[0]) || DEFAULT_COVER;
+      : property?.images?.[0];
+
+  const coverImage = coverError
+    ? DEFAULT_HOTEL_COVER
+    : getSafeHotelImageUrl(rawCandidate);
 
   const propertyCity = property?.location?.city || property?.city || "";
   const propertyState = property?.location?.state || property?.state || "";
@@ -136,7 +143,18 @@ export default function PropertyBookingConfirmation({
           <span className="platform-eyebrow">Stay</span>
           <div style={{ display: "flex", gap: "12px", alignItems: "center", marginTop: "8px" }}>
             <div style={{ position: "relative", width: "64px", height: "64px", borderRadius: "6px", overflow: "hidden", flexShrink: 0 }}>
-              <Image src={coverImage} alt="" fill sizes="64px" style={{ objectFit: "cover" }} />
+              <Image
+                src={coverImage}
+                alt=""
+                fill
+                sizes="64px"
+                style={{ objectFit: "cover" }}
+                onError={() => {
+                  if (!coverError) {
+                    setCoverError(true);
+                  }
+                }}
+              />
             </div>
             <div>
               <h2 style={{ fontSize: "17px", margin: "0 0 2px 0" }}>{property?.name || "Stay"}</h2>

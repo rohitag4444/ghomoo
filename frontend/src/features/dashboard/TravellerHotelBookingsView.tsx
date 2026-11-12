@@ -9,8 +9,7 @@ import { propertyBookingService } from "@/src/services/propertyBooking.service";
 import { formatPrice } from "@/src/utils/format";
 import { ApiError } from "@/src/services/api/client";
 import EmptyState from "@/src/components/common/EmptyState";
-
-const DEFAULT_COVER = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
+import { getSafeHotelImageUrl } from "@/src/utils/image";
 
 export default function TravellerHotelBookingsView() {
   const router = useRouter();
@@ -193,10 +192,11 @@ export default function TravellerHotelBookingsView() {
               : property?.city
                 ? `${property.city}${property.state ? `, ${property.state}` : ""}`
                 : "India";
-            const propertyCover =
-              (property?.photos && property.photos.length > 0
+            const rawCandidate =
+              property?.photos && property.photos.length > 0
                 ? property.photos[0]
-                : property?.images?.[0]) || DEFAULT_COVER;
+                : property?.images?.[0];
+            const propertyCover = getSafeHotelImageUrl(rawCandidate);
 
             const checkInFormatted = new Date(booking.checkIn).toLocaleDateString("en-IN", {
               day: "numeric",

@@ -10,12 +10,14 @@ import { propertyBookingService } from "@/src/services/propertyBooking.service";
 import { useAuth } from "@/src/context/AuthContext";
 import { formatPrice } from "@/src/utils/format";
 import { ApiError } from "@/src/services/api/client";
+import {
+  DEFAULT_HOTEL_COVER,
+  getSafeHotelImageUrl,
+} from "@/src/utils/image";
 
 interface HotelDetailsViewProps {
   id: string;
 }
-
-const DEFAULT_COVER = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80";
 
 export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
   const router = useRouter();
@@ -27,6 +29,7 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
 
   // Gallery state
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
+  const [photoError, setPhotoError] = useState(false);
 
   // Booking Widget State
   const tomorrow = new Date();
@@ -104,12 +107,14 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
   const calculatedNights = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
   const totalPrice = calculatedNights * property.pricePerDay;
 
-  const photos =
-    (property.photos && property.photos.length > 0
+  const rawPhotos =
+    property.photos && property.photos.length > 0
       ? property.photos
       : property.images && property.images.length > 0
         ? property.images
-        : [DEFAULT_COVER]);
+        : [DEFAULT_HOTEL_COVER];
+
+  const photos = rawPhotos.map((p) => getSafeHotelImageUrl(p));
 
   const city = property.location?.city || property.city || "India";
   const state = property.location?.state || property.state || "";
@@ -220,12 +225,13 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
           }}
         >
           <Image
-            src={photos[selectedPhotoIndex] || DEFAULT_COVER}
+            src={photoError ? DEFAULT_HOTEL_COVER : photos[selectedPhotoIndex] || DEFAULT_HOTEL_COVER}
             alt={`${property.name} - Photo ${selectedPhotoIndex + 1}`}
             fill
             priority
             sizes="(max-width: 1200px) 100vw, 1200px"
             style={{ objectFit: "cover" }}
+            onError={() => setPhotoError(true)}
           />
         </div>
 
@@ -235,7 +241,10 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
               <button
                 key={photo + index}
                 type="button"
-                onClick={() => setSelectedPhotoIndex(index)}
+                onClick={() => {
+                  setPhotoError(false);
+                  setSelectedPhotoIndex(index);
+                }}
                 style={{
                   position: "relative",
                   width: "90px",
