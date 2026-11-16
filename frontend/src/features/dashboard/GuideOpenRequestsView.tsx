@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useAuth } from "@/src/context/AuthContext";
 import {
   guideRequestService,
@@ -10,7 +10,7 @@ import EmptyState from "@/src/components/common/EmptyState";
 import { ApiError } from "@/src/services/api/client";
 
 export default function GuideOpenRequestsView() {
-  const { session } = useAuth();
+  const { session, loading: authLoading } = useAuth();
   const [requests, setRequests] = useState<GuideRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +19,7 @@ export default function GuideOpenRequestsView() {
 
   const [, startTransition] = useTransition();
 
-  const loadOpenRequests = async () => {
+  const loadOpenRequests = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -30,15 +30,19 @@ export default function GuideOpenRequestsView() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [session]);
 
   useEffect(() => {
+    if (authLoading) return;
     if (session?.user.role === "guide") {
       startTransition(() => {
         void loadOpenRequests();
       });
+    } else {
+      const timer = window.setTimeout(() => setLoading(false), 0);
+      return () => window.clearTimeout(timer);
     }
-  }, [session]);
+  }, [authLoading, session, loadOpenRequests]);
 
   const handleRespond = async (id: string, decision: "accepted" | "declined") => {
     setActionLoadingId(id);
@@ -76,6 +80,14 @@ export default function GuideOpenRequestsView() {
       setActionLoadingId(null);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="dashboard-panel" style={{ padding: "40px", textAlign: "center" }}>
+        <p>Verifying authentication…</p>
+      </div>
+    );
+  }
 
   if (session?.user.role !== "guide") {
     return (

@@ -210,5 +210,16 @@ export const propertyService = {
       }
     );
   },
+
+  adminUpdateProperty(id: string, updates: Partial<CreatePropertyInput>, token?: string) {
+    return apiFetch<{ success: boolean; message: string; property: Property }>(
+      `/properties/admin/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(updates),
+        token,
+      }
+    );
+  },
 };
 

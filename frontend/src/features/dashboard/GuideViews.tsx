@@ -108,7 +108,7 @@ export function GuideOverview() {
     try {
       const [statsRes, bookingsRes] = await Promise.all([
         guideService.getStats().catch(() => null),
-        bookingService.guideRequests("", 1, 20).catch(() => null),
+        bookingService.guideRequests().catch(() => null),
       ]);
       if (statsRes?.stats) {
         setStats(statsRes.stats);
@@ -119,7 +119,7 @@ export function GuideOverview() {
     } finally {
       setLoadingBookings(false);
     }
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     if (session?.user.role === "guide" && profile?.verificationStatus === "approved") {
@@ -486,7 +486,7 @@ function RealGuideBookingRow({ booking }: { booking: PopulatedBooking }) {
 // 2. Guide Bookings View
 // =========================================================================
 export function GuideBookingsView() {
-  const { session } = useAuth();
+  const { session, loading: authLoading } = useAuth();
   const [bookings, setBookings] = useState<PopulatedBooking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -498,7 +498,7 @@ export function GuideBookingsView() {
     setLoading(true);
     setError(null);
     try {
-      const res = await bookingService.guideRequests("", 1, 50);
+      const res = await bookingService.guideRequests(undefined, 1, 50);
       setBookings(res.data as unknown as PopulatedBooking[]);
     } catch (err: unknown) {
       setError(
@@ -510,6 +510,7 @@ export function GuideBookingsView() {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
     if (session?.user.role === "guide") {
       const timer = window.setTimeout(() => {
         void fetchBookings();
@@ -521,13 +522,13 @@ export function GuideBookingsView() {
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [session, fetchBookings]);
+  }, [authLoading, session, fetchBookings]);
 
   const handleRespond = async (id: string, decision: "accepted" | "declined") => {
     setProcessingId(id);
     setActionError(null);
     try {
-      await bookingService.respond(id, decision, "");
+      await bookingService.respond(id, decision);
       await fetchBookings();
     } catch (err: unknown) {
       setActionError(
@@ -543,7 +544,7 @@ export function GuideBookingsView() {
     setProcessingId(id);
     setActionError(null);
     try {
-      await bookingService.complete(id, "");
+      await bookingService.complete(id);
       await fetchBookings();
     } catch (err: unknown) {
       setActionError(
@@ -569,7 +570,31 @@ export function GuideBookingsView() {
         </div>
       ) : null}
 
-      {loading ? (
+      {authLoading ? (
+        <div className="dashboard-panel" style={{ textAlign: "center", padding: "2rem" }}>
+          <p>Verifying authentication…</p>
+        </div>
+      ) : !session ? (
+        <div className="dashboard-panel" style={{ textAlign: "center", padding: "2.5rem 1.5rem" }}>
+          <h3>Sign in required</h3>
+          <p style={{ color: "#666", margin: "0.5rem 0 1.5rem" }}>
+            Please sign in to view and manage your guide booking requests.
+          </p>
+          <Link href="/login" className="platform-button platform-button-primary">
+            Sign in as guide
+          </Link>
+        </div>
+      ) : session.user.role !== "guide" ? (
+        <div className="dashboard-panel" style={{ textAlign: "center", padding: "2.5rem 1.5rem" }}>
+          <h3>Approved guide access required</h3>
+          <p style={{ color: "#666", margin: "0.5rem 0 1.5rem" }}>
+            This section is exclusively available to verified local guides.
+          </p>
+          <Link href="/become-a-guide" className="platform-button platform-button-secondary">
+            Check application status
+          </Link>
+        </div>
+      ) : loading ? (
         <div className="dashboard-panel" style={{ textAlign: "center", padding: "2rem" }}>
           <p>Loading real booking requests…</p>
         </div>

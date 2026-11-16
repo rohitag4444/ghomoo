@@ -16,6 +16,17 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async rewrites() {
+    const backendOrigin = (
+      process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000/api"
+    ).replace(/\/api\/?$/, "");
+    return [
+      {
+        source: "/uploads/:path*",
+        destination: `${backendOrigin}/uploads/:path*`,
+      },
+    ];
+  },
   experimental: {
     agentFeedback: true,
   },

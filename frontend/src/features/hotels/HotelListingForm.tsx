@@ -17,6 +17,7 @@ import type {
 } from "@/src/types/models";
 import { ApiError } from "@/src/services/api/client";
 import { extractValidPersonName } from "@/src/features/guides/BecomeGuideForm";
+import { resolveMediaUrl, DEFAULT_HOTEL_COVER } from "@/src/utils/image";
 
 const DRAFT_KEY = "ghomoo_property_listing_draft_v2";
 
@@ -432,6 +433,21 @@ export default function HotelListingForm() {
 
     setError(null);
 
+    // Photo validation
+    if (target === "roomPhoto" || target === "categorizedPhoto") {
+      const validPhotoMimes = ["image/jpeg", "image/png", "image/webp"];
+      if (!validPhotoMimes.includes(file.type)) {
+        setError(`Unsupported photo format: ${file.type || "unknown"}. Please select a JPEG, PNG, or WebP image.`);
+        e.target.value = "";
+        return;
+      }
+      if (file.size > 15728640) {
+        setError(`Image "${file.name}" exceeds the 15 MB maximum size limit.`);
+        e.target.value = "";
+        return;
+      }
+    }
+
     // Strict 50 MB Video validation (Property level & Room level)
     if (target === "video" || target === "roomVideo") {
       if (target === "video") {
@@ -463,6 +479,24 @@ export default function HotelListingForm() {
         e.target.value = "";
         return;
       }
+    }
+
+    // Immediate local preview URL for instant visual feedback
+    let localBlobUrl: string | null = null;
+    if (target === "roomPhoto" && options?.roomIndex !== undefined) {
+      localBlobUrl = URL.createObjectURL(file);
+      const rooms = [...(formData.rooms || [])];
+      const r = rooms[options.roomIndex];
+      if (r) {
+        r.images = [...(r.images || []), localBlobUrl];
+        updateField("rooms", rooms);
+      }
+    } else if (target === "categorizedPhoto" && options?.categoryKey) {
+      localBlobUrl = URL.createObjectURL(file);
+      const catKey = options.categoryKey as keyof NonNullable<CreatePropertyInput["categorizedPhotos"]>;
+      const currentCat = formData.categorizedPhotos || {};
+      const list = currentCat[catKey] || [];
+      updateField("categorizedPhotos", { ...currentCat, [catKey]: [...list, localBlobUrl] });
     }
 
     setUploadingTarget(`${target}-${options?.categoryKey || (options?.roomIndex !== undefined ? options.roomIndex : "") || options?.docType || "default"}`);
@@ -498,18 +532,25 @@ export default function HotelListingForm() {
         const catKey = options.categoryKey as keyof NonNullable<CreatePropertyInput["categorizedPhotos"]>;
         const currentCat = formData.categorizedPhotos || {};
         const list = currentCat[catKey] || [];
-        const nextCat = { ...currentCat, [catKey]: [...list, fileUrl] };
-        updateField("categorizedPhotos", nextCat);
+        const nextList = localBlobUrl
+          ? list.map((item) => (item === localBlobUrl ? fileUrl : item))
+          : [...list, fileUrl];
+        if (localBlobUrl) URL.revokeObjectURL(localBlobUrl);
+        updateField("categorizedPhotos", { ...currentCat, [catKey]: nextList });
         // Also sync with top-level images
-        updateField("images", Array.from(new Set([...formData.images, fileUrl])));
+        updateField("images", Array.from(new Set([...formData.images.filter((img) => img !== localBlobUrl), fileUrl])));
       } else if (target === "roomPhoto" && options?.roomIndex !== undefined) {
         const rooms = [...(formData.rooms || [])];
         const r = rooms[options.roomIndex];
         if (r) {
-          r.images = [...(r.images || []), fileUrl];
+          const nextRoomImages = localBlobUrl
+            ? (r.images || []).map((img) => (img === localBlobUrl ? fileUrl : img))
+            : [...(r.images || []), fileUrl];
+          if (localBlobUrl) URL.revokeObjectURL(localBlobUrl);
+          r.images = nextRoomImages;
           updateField("rooms", rooms);
           // Also sync with top-level images
-          updateField("images", Array.from(new Set([...formData.images, fileUrl])));
+          updateField("images", Array.from(new Set([...formData.images.filter((img) => img !== localBlobUrl), fileUrl])));
         }
       } else if (target === "document" && options?.docType) {
         const docRecord: PropertyLegalDocument = {
@@ -527,6 +568,23 @@ export default function HotelListingForm() {
         });
       }
     } catch (uploadErr) {
+      // Revert temporary local blob preview on failure
+      if (localBlobUrl) {
+        URL.revokeObjectURL(localBlobUrl);
+        if (target === "roomPhoto" && options?.roomIndex !== undefined) {
+          const rooms = [...(formData.rooms || [])];
+          const r = rooms[options.roomIndex];
+          if (r) {
+            r.images = (r.images || []).filter((img) => img !== localBlobUrl);
+            updateField("rooms", rooms);
+          }
+        } else if (target === "categorizedPhoto" && options?.categoryKey) {
+          const catKey = options.categoryKey as keyof NonNullable<CreatePropertyInput["categorizedPhotos"]>;
+          const currentCat = formData.categorizedPhotos || {};
+          const list = (currentCat[catKey] || []).filter((img) => img !== localBlobUrl);
+          updateField("categorizedPhotos", { ...currentCat, [catKey]: list });
+        }
+      }
       setError(uploadErr instanceof ApiError ? uploadErr.message : "Upload failed. Please check the file and try again.");
     } finally {
       setUploadingTarget(null);
@@ -1413,7 +1471,14 @@ export default function HotelListingForm() {
                               flexShrink: 0,
                             }}
                           >
-                            <img src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <img
+                              src={resolveMediaUrl(img)}
+                              alt=""
+                              onError={(e) => {
+                                e.currentTarget.src = DEFAULT_HOTEL_COVER;
+                              }}
+                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            />
                             <button
                               type="button"
                               onClick={() => removeRoomPhoto(rIdx, i)}
@@ -1494,7 +1559,7 @@ export default function HotelListingForm() {
                             }}
                           >
                             <video
-                              src={vid.url}
+                              src={resolveMediaUrl(vid.url)}
                               controls
                               style={{
                                 width: "100%",
@@ -1646,7 +1711,14 @@ export default function HotelListingForm() {
                       <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                         {photos.map((p, idx) => (
                           <div key={idx} style={{ position: "relative", width: "60px", height: "45px", borderRadius: "4px", overflow: "hidden", border: "1px solid #ccc" }}>
-                            <img src={p} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <img
+                              src={resolveMediaUrl(p)}
+                              alt=""
+                              onError={(e) => {
+                                e.currentTarget.src = DEFAULT_HOTEL_COVER;
+                              }}
+                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            />
                             <button
                               type="button"
                               onClick={() => removeCategorizedPhoto(cat.key as keyof NonNullable<CreatePropertyInput["categorizedPhotos"]>, idx)}
@@ -1715,7 +1787,7 @@ export default function HotelListingForm() {
                 {(formData.videos || []).map((vid, vIdx) => (
                   <div key={vIdx} style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "12px" }}>
                     <div style={{ width: "100%", height: "180px", borderRadius: "6px", overflow: "hidden", background: "#000", marginBottom: "8px" }}>
-                      <video src={vid.url} controls style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                      <video src={resolveMediaUrl(vid.url)} controls style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <div>
