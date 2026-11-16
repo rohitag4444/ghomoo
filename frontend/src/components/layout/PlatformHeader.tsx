@@ -14,7 +14,17 @@ const navigation = [
 
 export default function PlatformHeader() {
   const pathname = usePathname();
-  const isAuthPage = pathname === "/login" || pathname === "/signup";
+  const isAuthPage =
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password";
+  const isRoleDashboardPage =
+    pathname.startsWith("/guide-dashboard") ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/hotel-dashboard");
+  const hideSearchAndSaved = isAuthPage || isRoleDashboardPage;
+
   const [menuOpen, setMenuOpen] = useState(false);
   const { session, loading, signOut } = useAuth();
   const dashboardHref =
@@ -55,7 +65,7 @@ export default function PlatformHeader() {
               {item.label}
             </Link>
           ))}
-          {!isAuthPage ? (
+          {!hideSearchAndSaved ? (
             <>
               <Link href="/search" onClick={() => setMenuOpen(false)}>Search</Link>
               <Link href="/wishlist" onClick={() => setMenuOpen(false)}>Saved</Link>

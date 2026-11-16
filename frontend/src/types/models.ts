@@ -373,6 +373,8 @@ export interface Property {
   legal?: PropertyLegal;
   verificationStatus: "pending" | "approved" | "rejected";
   verificationNote?: string;
+  adminEditedBy?: string | null;
+  adminEditedAt?: string | null;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;

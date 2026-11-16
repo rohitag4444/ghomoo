@@ -47,7 +47,9 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const authToken = token ?? (await getCurrentIdToken());
+  const explicitToken =
+    typeof token === "string" && token.trim().length > 0 ? token.trim() : null;
+  const authToken = explicitToken ?? (await getCurrentIdToken());
 
   if (authToken) {
     headers.set("Authorization", `Bearer ${authToken}`);

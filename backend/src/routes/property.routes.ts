@@ -1306,6 +1306,254 @@ router.patch(
     }
   },
 );
+
+// PATCH /api/properties/admin/:id
+// Admin-only: edit property details prior to approval/publishing.
+router.patch(
+  "/admin/:id",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const id = getParam(req.params.id);
+
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid property ID",
+        });
+        return;
+      }
+
+      const existingProperty = await Property.findById(id);
+      if (!existingProperty) {
+        res.status(404).json({
+          success: false,
+          message: "Property not found",
+        });
+        return;
+      }
+
+      const adminUser = await User.findOne({ firebaseUid: req.uid }).select("_id");
+
+      const body = req.body ?? {};
+      const updates: Record<string, unknown> = {};
+
+      const allowedSimpleFields = [
+        "name",
+        "legalOwnerName",
+        "propertyManagerName",
+        "contactEmail",
+        "contactPhone",
+        "description",
+        "address",
+        "city",
+        "state",
+        "country",
+        "postalCode",
+      ] as const;
+
+      for (const field of allowedSimpleFields) {
+        if (field in body) {
+          const val = body[field];
+          if (typeof val === "string") {
+            updates[field] = val.trim();
+          }
+        }
+      }
+
+      if ("name" in updates) {
+        const nameVal = updates.name as string;
+        if (nameVal.length < 2 || nameVal.length > 150) {
+          res.status(400).json({
+            success: false,
+            message: "Property name must be between 2 and 150 characters",
+          });
+          return;
+        }
+      }
+
+      if ("description" in updates && (updates.description as string).length > 5000) {
+        res.status(400).json({
+          success: false,
+          message: "Description must not exceed 5000 characters",
+        });
+        return;
+      }
+
+      if ("propertyCategory" in body) {
+        updates.propertyCategory = body.propertyCategory === "homestays_villas" ? "homestays_villas" : "hotel";
+      }
+
+      if ("propertySubtype" in body && typeof body.propertySubtype === "string") {
+        updates.propertySubtype = body.propertySubtype.trim();
+      }
+
+      if ("propertyType" in body) {
+        if (
+          typeof body.propertyType !== "string" ||
+          !propertyTypes.includes(body.propertyType as (typeof propertyTypes)[number])
+        ) {
+          res.status(400).json({
+            success: false,
+            message: "Invalid propertyType",
+          });
+          return;
+        }
+        updates.propertyType = body.propertyType;
+      }
+
+      if ("rooms" in body && Array.isArray(body.rooms)) {
+        const sanitizedRooms: Array<Record<string, unknown>> = [];
+        for (const [idx, room] of body.rooms.entries()) {
+          if (!room || typeof room.name !== "string" || !room.name.trim()) {
+            res.status(400).json({
+              success: false,
+              message: `Room #${idx + 1} must have a valid name`,
+            });
+            return;
+          }
+          const price = Number(room.pricePerNight);
+          if (!Number.isFinite(price) || price < 0 || price > 1000000) {
+            res.status(400).json({
+              success: false,
+              message: `Room "${room.name}" must have a valid price per night between 0 and 1,000,000`,
+            });
+            return;
+          }
+          sanitizedRooms.push({
+            name: room.name.trim(),
+            pricePerNight: price,
+            totalRooms: Number(room.totalRooms ?? 1),
+            availableRooms: Number(room.availableRooms ?? room.totalRooms ?? 1),
+            maxGuests: Number(room.maxGuests ?? 2),
+            bedDetails: Array.isArray(room.bedDetails) ? room.bedDetails : [{ bedType: "double", count: 1 }],
+            roomSize: room.roomSize && typeof room.roomSize === "object" ? {
+              value: Number(room.roomSize.value || 0),
+              unit: room.roomSize.unit === "sqm" ? "sqm" : "sqft",
+            } : { value: 0, unit: "sqft" },
+            description: typeof room.description === "string" ? room.description.trim() : "",
+            amenities: Array.isArray(room.amenities) ? room.amenities.map(String) : [],
+            images: Array.isArray(room.images) ? room.images.map(String) : [],
+            videos: Array.isArray(room.videos)
+              ? (room.videos as any[])
+                  .filter((v) => v && typeof v.url === "string" && v.url.trim())
+                  .map((v) => ({
+                    url: v.url.trim(),
+                    title: typeof v.title === "string" ? v.title.trim() : "",
+                    sizeBytes: typeof v.sizeBytes === "number" ? Math.min(v.sizeBytes, 52428800) : 0,
+                    mimeType: ["video/mp4", "video/webm", "video/quicktime"].includes(v.mimeType) ? v.mimeType : "video/mp4",
+                  }))
+              : [],
+          });
+        }
+        updates.rooms = sanitizedRooms;
+      }
+
+      if ("videos" in body) {
+        if (!Array.isArray(body.videos)) {
+          res.status(400).json({
+            success: false,
+            message: "videos must be an array",
+          });
+          return;
+        }
+        if (body.videos.length > 2) {
+          res.status(400).json({
+            success: false,
+            message: "You can upload a maximum of 2 property videos per listing.",
+          });
+          return;
+        }
+        const sanitizedVideos = [];
+        for (const [idx, v] of body.videos.entries()) {
+          if (!v || typeof v.url !== "string" || !v.url.trim()) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} must have a valid URL`,
+            });
+            return;
+          }
+          const sizeBytes = Number(v.sizeBytes ?? 0);
+          if (sizeBytes > 52428800) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} exceeds 50 MB limit`,
+            });
+            return;
+          }
+          sanitizedVideos.push({
+            url: v.url.trim(),
+            title: typeof v.title === "string" ? v.title.trim() : "",
+            sizeBytes,
+            mimeType: typeof v.mimeType === "string" ? v.mimeType : "video/mp4",
+          });
+        }
+        updates.videos = sanitizedVideos;
+      }
+
+      if ("amenities" in body && Array.isArray(body.amenities)) {
+        updates.amenities = body.amenities.map(String);
+      }
+
+      if ("images" in body && Array.isArray(body.images)) {
+        updates.images = body.images.map(String);
+      }
+
+      if ("categorizedPhotos" in body && typeof body.categorizedPhotos === "object") {
+        updates.categorizedPhotos = body.categorizedPhotos;
+      }
+
+      if ("location" in body && typeof body.location === "object") {
+        updates.location = body.location;
+      }
+
+      if ("policies" in body && typeof body.policies === "object") {
+        updates.policies = body.policies;
+      }
+
+      if ("pricePerDay" in body) {
+        const ppd = Number(body.pricePerDay);
+        if (Number.isFinite(ppd) && ppd >= 0) {
+          updates.pricePerDay = ppd;
+        }
+      }
+
+      if ("maxGuests" in body) {
+        const mg = Number(body.maxGuests);
+        if (Number.isFinite(mg) && mg >= 1) {
+          updates.maxGuests = mg;
+        }
+      }
+
+      // Security: never accidentally overwrite or transfer ownership
+      delete updates.ownerId;
+      delete updates._id;
+
+      // Audit tracking
+      updates.adminEditedBy = adminUser?._id || null;
+      updates.adminEditedAt = new Date();
+
+      const updatedProperty = await Property.findByIdAndUpdate(
+        id,
+        { $set: updates },
+        { new: true, runValidators: true }
+      );
+
+      res.status(200).json({
+        success: true,
+        message: "Property details updated successfully by admin",
+        property: updatedProperty,
+      });
+    } catch (error) {
+      console.error("Admin edit property error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to update property details",
+      });
+    }
+  }
+);
 // PATCH /api/properties/owner/:id
 // Owner-only: update their own property.
 router.patch(

@@ -13,6 +13,7 @@ import { ApiError } from "@/src/services/api/client";
 import {
   DEFAULT_HOTEL_COVER,
   getSafeHotelImageUrl,
+  resolveMediaUrl,
 } from "@/src/utils/image";
 
 interface HotelDetailsViewProps {
@@ -394,8 +395,11 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
                           {room.images.map((img, i) => (
                             <img
                               key={i}
-                              src={img}
+                              src={resolveMediaUrl(img)}
                               alt={`${room.name} photo ${i + 1}`}
+                              onError={(e) => {
+                                e.currentTarget.src = DEFAULT_HOTEL_COVER;
+                              }}
                               style={{ width: "80px", height: "60px", objectFit: "cover", borderRadius: "4px", border: "1px solid #cbd5e1", flexShrink: 0 }}
                             />
                           ))}
@@ -412,7 +416,7 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
                             {room.videos.map((vid, vIdx) => (
                               <div key={vIdx} style={{ maxWidth: "240px", borderRadius: "6px", overflow: "hidden", border: "1px solid #cbd5e1" }}>
                                 <video
-                                  src={vid.url}
+                                  src={resolveMediaUrl(vid.url)}
                                   controls
                                   style={{ width: "100%", maxHeight: "135px", display: "block", backgroundColor: "#000" }}
                                 />

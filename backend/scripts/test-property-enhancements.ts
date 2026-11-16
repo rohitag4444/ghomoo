@@ -459,6 +459,85 @@ async function runTests() {
       "Updated property is placed in pending review status"
     );
 
+    // -------------------------------------------------------------
+    // Test 9: Admin Edit Property (PATCH /admin/:id)
+    // -------------------------------------------------------------
+    console.log("\n--- Testing Admin Property Editing (PATCH /admin/:id) ---");
+
+    // A) Unauthorized without token -> 401
+    const unauthEditRes = await fetch(`${baseUrl}/admin/${mockPropertyId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Hacked by anonymous" }),
+    });
+    assert(unauthEditRes.status === 401, "Admin property edit without token is rejected with 401");
+
+    // B) Forbidden for ordinary owner or traveller -> 403
+    (User.findOne as any) = () => makeMockUser(mockOwnerId, "owner");
+    const nonAdminEditRes = await fetch(`${baseUrl}/admin/${mockPropertyId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer valid-token" },
+      body: JSON.stringify({ name: "Edited by owner" }),
+    });
+    assert(nonAdminEditRes.status === 403, "Admin property edit by non-admin is rejected with 403");
+
+    // C) Valid Admin user -> 200 with persisted edits
+    const mockAdminId = new mongoose.Types.ObjectId();
+    (User.findOne as any) = () => makeMockUser(mockAdminId, "admin");
+    (Property.findById as any) = async (id: any) => ({
+      ...createdDoc,
+      _id: id,
+    });
+    (Property.findByIdAndUpdate as any) = async (id: any, update: any) => ({
+      ...createdDoc,
+      ...update.$set,
+      _id: id,
+    });
+
+    const adminEditRes = await fetch(`${baseUrl}/admin/${mockPropertyId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer valid-token" },
+      body: JSON.stringify({
+        name: "The Royal Amber Palace Heritage Sanctuary",
+        pricePerDay: 7200,
+        maxGuests: 4,
+        description: "An authentic 18th century boutique palace painstakingly restored by master craftsmen.",
+        amenities: ["Free Wi-Fi", "Swimming pool", "Complimentary breakfast", "Spa & Wellness"],
+        rooms: [
+          {
+            name: "Royal Maharaja Suite",
+            pricePerNight: 7200,
+            totalRooms: 3,
+            maxGuests: 4,
+            bedDetails: [{ bedType: "king", count: 1 }],
+          },
+        ],
+      }),
+    });
+    assert(adminEditRes.status === 200, "Authorized admin successfully updates property details via PATCH /admin/:id");
+    const adminEditData = await adminEditRes.json();
+    assert(adminEditData.success === true, "Admin edit response returns success: true");
+    assert(
+      adminEditData.property.name === "The Royal Amber Palace Heritage Sanctuary",
+      "Admin edits to property name persist in database response"
+    );
+    assert(
+      adminEditData.property.pricePerDay === 7200,
+      "Admin edits to pricePerDay persist in database response"
+    );
+    assert(
+      adminEditData.property.adminEditedBy !== undefined,
+      "Audit trail records adminEditedBy on property update"
+    );
+    assert(
+      adminEditData.property.adminEditedAt !== undefined,
+      "Audit trail records adminEditedAt timestamp on property update"
+    );
+    assert(
+      String(adminEditData.property.ownerId) === String(mockOwnerId),
+      "Security: Admin edit NEVER transfers or overwrites original ownerId"
+    );
+
   } finally {
     // Restore originals
     User.findOne = originalFindOneUser;

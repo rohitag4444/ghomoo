@@ -40,7 +40,16 @@ export function getFirebaseAuth(): Auth {
 export async function getCurrentIdToken(): Promise<string | null> {
   try {
     const auth = getFirebaseAuth();
-    return auth.currentUser ? auth.currentUser.getIdToken() : null;
+    const user = auth.currentUser;
+    if (user) {
+      return await user.getIdToken();
+    }
+    // Wait for auth to finish restoring session on page refresh or direct navigation
+    if (typeof auth.authStateReady === "function") {
+      await auth.authStateReady();
+    }
+    const restoredUser = (auth as any).currentUser;
+    return restoredUser ? await restoredUser.getIdToken() : null;
   } catch {
     return null;
   }

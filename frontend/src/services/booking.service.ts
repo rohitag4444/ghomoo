@@ -36,7 +36,7 @@ export interface BookingListResponse {
 }
 
 export const bookingService = {
-  create(payload: CreateBookingRequest, token: string) {
+  create(payload: CreateBookingRequest, token?: string) {
     return apiFetch<ApiEnvelope<BookingRecord>>("/bookings", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -44,14 +44,14 @@ export const bookingService = {
     });
   },
 
-  mine(token: string, page = 1, limit = 20) {
+  mine(token?: string, page = 1, limit = 20) {
     return apiFetch<BookingListResponse>(
       `/bookings/my?page=${page}&limit=${limit}`,
       { token },
     );
   },
 
-  guideRequests(token: string, page = 1, limit = 20, status?: BookingRecord["status"]) {
+  guideRequests(token?: string, page = 1, limit = 20, status?: BookingRecord["status"]) {
     const statusQuery = status ? `&status=${encodeURIComponent(status)}` : "";
     return apiFetch<BookingListResponse>(
       `/bookings/guide?page=${page}&limit=${limit}${statusQuery}`,
@@ -59,11 +59,11 @@ export const bookingService = {
     );
   },
 
-  detail(id: string, token: string) {
+  detail(id: string, token?: string) {
     return apiFetch<ApiEnvelope<BookingRecord>>(`/bookings/${id}`, { token });
   },
 
-  cancel(id: string, token: string, reason?: string) {
+  cancel(id: string, token?: string, reason?: string) {
     return apiFetch<ApiEnvelope<BookingRecord>>(`/bookings/${id}/cancel`, {
       method: "PATCH",
       body: JSON.stringify(reason ? { reason } : {}),
@@ -71,7 +71,7 @@ export const bookingService = {
     });
   },
 
-  respond(id: string, decision: "accepted" | "declined", token: string) {
+  respond(id: string, decision: "accepted" | "declined", token?: string) {
     return apiFetch<ApiEnvelope<BookingRecord>>(`/bookings/${id}/respond`, {
       method: "PATCH",
       body: JSON.stringify({ decision }),
@@ -79,7 +79,7 @@ export const bookingService = {
     });
   },
 
-  complete(id: string, token: string) {
+  complete(id: string, token?: string) {
     return apiFetch<ApiEnvelope<BookingRecord>>(`/bookings/${id}/complete`, {
       method: "PATCH",
       token,

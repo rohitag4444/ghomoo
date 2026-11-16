@@ -482,6 +482,17 @@ const propertySchema = new Schema(
       default: true,
       required: true,
     },
+
+    adminEditedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    adminEditedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
