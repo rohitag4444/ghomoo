@@ -207,6 +207,8 @@ export interface GuideApplication {
   submittedAt: string;
 }
 
+export type PropertyCategory = "hotel" | "homestays_villas" | "other";
+
 export type PropertyType =
   | "homestay"
   | "pg"
@@ -220,7 +222,99 @@ export type PropertyType =
   | "cottage"
   | "apartment"
   | "heritage"
+  | "lodge"
+  | "palace"
+  | "houseboat"
+  | "motel"
   | "other";
+
+export interface PropertyBedDetail {
+  bedType: "single" | "twin" | "double" | "queen" | "king" | "bunk" | "sofa_bed" | "other";
+  count: number;
+}
+
+export interface PropertyRoom {
+  _id?: string;
+  name: string;
+  pricePerNight: number;
+  totalRooms: number;
+  availableRooms: number;
+  maxGuests: number;
+  bedDetails: PropertyBedDetail[];
+  roomSize: {
+    value: number;
+    unit: "sqft" | "sqm";
+  };
+  description?: string;
+  amenities?: string[];
+  images?: string[];
+  videos?: PropertyVideo[];
+}
+
+export interface PropertyVideo {
+  _id?: string;
+  url: string;
+  title?: string;
+  sizeBytes?: number;
+  mimeType?: string;
+}
+
+export interface PropertyCategorizedPhotos {
+  exterior?: string[];
+  lobby?: string[];
+  common?: string[];
+  dining?: string[];
+  facilities?: string[];
+  roomBedroom?: string[];
+  roomBathroom?: string[];
+  roomBeds?: string[];
+  roomViews?: string[];
+  roomOther?: string[];
+}
+
+export interface PropertyPolicies {
+  checkInTime?: string;
+  checkOutTime?: string;
+  cancellationPolicy?: "flexible" | "moderate" | "strict" | string;
+  cancellationDetails?: string;
+  houseRules?: {
+    petsAllowed?: boolean;
+    smokingAllowed?: boolean;
+    partiesAllowed?: boolean;
+    alcoholPolicy?: string;
+    additionalRules?: string[];
+  } | string;
+  childAndExtraBedPolicy?: {
+    childrenAllowed?: boolean;
+    childPolicyDetails?: string;
+    extraBedAvailable?: boolean;
+    extraBedPrice?: number;
+    maxExtraBeds?: number;
+  };
+}
+
+export interface PropertyFinance {
+  accountHolderName?: string;
+  accountNumber?: string;
+  bankName?: string;
+  ifscCode?: string;
+  verificationStatus?: "submitted" | "pending" | "verified";
+}
+
+export interface PropertyLegalDocument {
+  _id?: string;
+  documentType: "ownership_proof" | "identity_proof" | "registration_cert" | "other";
+  name: string;
+  url: string;
+  uploadedAt?: string;
+}
+
+export interface PropertyLegal {
+  panNumber?: string;
+  gstRegistered?: boolean;
+  gstin?: string;
+  documents?: PropertyLegalDocument[];
+}
 
 export interface Property {
   _id: string;
@@ -234,24 +328,33 @@ export interface Property {
       }
     | string;
   name: string;
+  propertyCategory?: PropertyCategory;
+  propertySubtype?: string;
   propertyType: PropertyType;
+  legalOwnerName?: string;
+  propertyManagerName?: string;
+  contactEmail?: string;
   description: string;
   address?: string;
+  locality?: string;
   city?: string;
   state?: string;
   country?: string;
   postalCode?: string;
   location?: {
     address?: string;
+    locality?: string;
     city?: string;
     state?: string;
     country?: string;
     pincode?: string;
+    postalCode?: string;
     latitude?: number | null;
     longitude?: number | null;
   };
   pricePerDay: number;
   maxGuests?: number;
+  rooms?: PropertyRoom[];
   capacity?: {
     maxGuests: number;
     bedrooms: number;
@@ -260,15 +363,14 @@ export interface Property {
   amenities: string[];
   images?: string[];
   photos?: string[];
+  categorizedPhotos?: PropertyCategorizedPhotos;
+  videos?: PropertyVideo[];
   contactPhone?: string;
   checkInTime?: string;
   checkOutTime?: string;
-  policies?: {
-    checkInTime?: string;
-    checkOutTime?: string;
-    cancellationPolicy?: string;
-    houseRules?: string;
-  };
+  policies?: PropertyPolicies;
+  finance?: PropertyFinance;
+  legal?: PropertyLegal;
   verificationStatus: "pending" | "approved" | "rejected";
   verificationNote?: string;
   isActive: boolean;

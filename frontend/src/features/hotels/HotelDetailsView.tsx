@@ -326,6 +326,142 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
             </div>
           </section>
 
+          {/* Available Rooms & Rates */}
+          {property.rooms && property.rooms.length > 0 && (
+            <section style={{ marginBottom: "32px", borderTop: "1px solid var(--platform-line, #eee)", paddingTop: "24px" }}>
+              <h2
+                style={{
+                  fontSize: "22px",
+                  fontFamily: "var(--font-playfair, Georgia, serif)",
+                  color: "var(--platform-forest, #173D32)",
+                  marginBottom: "16px",
+                }}
+              >
+                Available Room Types ({property.rooms.length})
+              </h2>
+              <div style={{ display: "grid", gap: "16px" }}>
+                {property.rooms.map((room, idx) => (
+                  <div
+                    key={room._id || idx}
+                    style={{
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      padding: "16px 20px",
+                      background: "#fafafa",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      flexWrap: "wrap",
+                      gap: "12px",
+                    }}
+                  >
+                    <div>
+                      <h3 style={{ fontSize: "17px", margin: "0 0 4px 0", color: "#173D32" }}>
+                        {room.name}
+                      </h3>
+                      <p style={{ margin: "0 0 6px 0", fontSize: "13px", color: "#666" }}>
+                        Up to {room.maxGuests} guests · {room.bedDetails?.[0]?.count || 1} {room.bedDetails?.[0]?.bedType?.replace("_", " ") || "bed"}
+                        {room.roomSize?.value ? ` · ${room.roomSize.value} ${room.roomSize.unit}` : ""}
+                      </p>
+                      {room.description && (
+                        <p style={{ margin: "4px 0 8px 0", fontSize: "13px", color: "#444" }}>
+                          {room.description}
+                        </p>
+                      )}
+                      {room.amenities && room.amenities.length > 0 && (
+                        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                          {room.amenities.map((a) => (
+                            <span
+                              key={a}
+                              style={{
+                                fontSize: "11px",
+                                background: "#ffffff",
+                                border: "1px solid #e2e8f0",
+                                padding: "2px 8px",
+                                borderRadius: "4px",
+                                color: "#475569",
+                              }}
+                            >
+                              {a}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Room Photos */}
+                      {room.images && room.images.length > 0 && (
+                        <div style={{ display: "flex", gap: "8px", marginTop: "10px", overflowX: "auto" }}>
+                          {room.images.map((img, i) => (
+                            <img
+                              key={i}
+                              src={img}
+                              alt={`${room.name} photo ${i + 1}`}
+                              style={{ width: "80px", height: "60px", objectFit: "cover", borderRadius: "4px", border: "1px solid #cbd5e1", flexShrink: 0 }}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Room Videos */}
+                      {room.videos && room.videos.length > 0 && (
+                        <div style={{ marginTop: "10px" }}>
+                          <span style={{ fontSize: "12px", fontWeight: 600, color: "#173D32", display: "block", marginBottom: "4px" }}>
+                            📹 Room Walkthrough
+                          </span>
+                          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                            {room.videos.map((vid, vIdx) => (
+                              <div key={vIdx} style={{ maxWidth: "240px", borderRadius: "6px", overflow: "hidden", border: "1px solid #cbd5e1" }}>
+                                <video
+                                  src={vid.url}
+                                  controls
+                                  style={{ width: "100%", maxHeight: "135px", display: "block", backgroundColor: "#000" }}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <strong style={{ fontSize: "18px", color: "#E88A43", display: "block" }}>
+                        {formatPrice(room.pricePerNight)}
+                      </strong>
+                      <small style={{ color: "#777" }}>per night</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Property Videos */}
+          {property.videos && property.videos.length > 0 && (
+            <section style={{ marginBottom: "32px", borderTop: "1px solid var(--platform-line, #eee)", paddingTop: "24px" }}>
+              <h2
+                style={{
+                  fontSize: "22px",
+                  fontFamily: "var(--font-playfair, Georgia, serif)",
+                  color: "var(--platform-forest, #173D32)",
+                  marginBottom: "16px",
+                }}
+              >
+                Property Video Tour
+              </h2>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                {property.videos.map((vid, vIdx) => (
+                  <div key={vIdx} style={{ borderRadius: "8px", overflow: "hidden", border: "1px solid #e2e8f0", background: "#000" }}>
+                    <video src={vid.url} controls style={{ width: "100%", height: "200px", objectFit: "contain" }} />
+                    {vid.title && (
+                      <div style={{ padding: "8px 12px", background: "#fff", fontSize: "13px", fontWeight: 600 }}>
+                        {vid.title}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Amenities */}
           <section style={{ marginBottom: "32px", borderTop: "1px solid var(--platform-line, #eee)", paddingTop: "24px" }}>
             <h2
@@ -393,14 +529,64 @@ export default function HotelDetailsView({ id }: HotelDetailsViewProps) {
               </div>
             </div>
             {property.policies?.cancellationPolicy && (
-              <p style={{ fontSize: "13px", color: "#555", lineHeight: "1.5" }}>
-                <strong>Cancellation policy:</strong> {property.policies.cancellationPolicy}
-              </p>
+              <div style={{ marginBottom: "12px", padding: "12px 14px", background: "#f8fafc", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                <strong style={{ fontSize: "14px", color: "#173D32" }}>
+                  Cancellation Policy: {property.policies.cancellationPolicy.toUpperCase()}
+                </strong>
+                {property.policies.cancellationDetails && (
+                  <p style={{ margin: "4px 0 0 0", fontSize: "13px", color: "#555" }}>
+                    {property.policies.cancellationDetails}
+                  </p>
+                )}
+              </div>
             )}
+
+            {/* House Rules */}
             {property.policies?.houseRules && (
-              <p style={{ fontSize: "13px", color: "#555", lineHeight: "1.5" }}>
-                <strong>House rules:</strong> {property.policies.houseRules}
-              </p>
+              <div style={{ marginBottom: "12px", padding: "12px 14px", background: "#f8fafc", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                <strong style={{ fontSize: "14px", color: "#173D32", display: "block", marginBottom: "6px" }}>
+                  House Rules
+                </strong>
+                {typeof property.policies.houseRules === "object" ? (
+                  <div style={{ display: "grid", gap: "6px", fontSize: "13px", color: "#444" }}>
+                    <div>🐾 Pets: {property.policies.houseRules.petsAllowed ? "Allowed" : "Not allowed"}</div>
+                    <div>🚭 Smoking: {property.policies.houseRules.smokingAllowed ? "Allowed" : "Not allowed"}</div>
+                    <div>🎉 Parties / Events: {property.policies.houseRules.partiesAllowed ? "Allowed" : "Not allowed"}</div>
+                    {property.policies.houseRules.additionalRules && property.policies.houseRules.additionalRules.length > 0 && (
+                      <div style={{ marginTop: "4px" }}>
+                        <strong>Additional rules:</strong>
+                        <ul style={{ margin: "4px 0 0 0", paddingLeft: "20px" }}>
+                          {property.policies.houseRules.additionalRules.map((rule, idx) => (
+                            <li key={idx}>{rule}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p style={{ margin: 0, fontSize: "13px", color: "#555" }}>
+                    {property.policies.houseRules}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Child & Extra Bed Policy */}
+            {property.policies?.childAndExtraBedPolicy && (
+              <div style={{ padding: "12px 14px", background: "#f8fafc", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                <strong style={{ fontSize: "14px", color: "#173D32", display: "block", marginBottom: "4px" }}>
+                  Children &amp; Extra Bed Policy
+                </strong>
+                <p style={{ margin: "0 0 4px 0", fontSize: "13px", color: "#444" }}>
+                  Children: {property.policies.childAndExtraBedPolicy.childrenAllowed ? "Welcome" : "Not permitted"}
+                  {property.policies.childAndExtraBedPolicy.childPolicyDetails ? ` — ${property.policies.childAndExtraBedPolicy.childPolicyDetails}` : ""}
+                </p>
+                {property.policies.childAndExtraBedPolicy.extraBedAvailable && (
+                  <p style={{ margin: 0, fontSize: "13px", color: "#444" }}>
+                    Extra bed available: ₹{property.policies.childAndExtraBedPolicy.extraBedPrice} per night (Up to {property.policies.childAndExtraBedPolicy.maxExtraBeds || 1} extra bed)
+                  </p>
+                )}
+              </div>
             )}
           </section>
         </div>

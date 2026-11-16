@@ -1,22 +1,81 @@
 import { apiFetch } from "@/src/services/api/client";
-import type { Property, PropertyOwnerStats, PropertyType } from "@/src/types/models";
+import type {
+  Property,
+  PropertyCategory,
+  PropertyCategorizedPhotos,
+  PropertyFinance,
+  PropertyLegal,
+  PropertyOwnerStats,
+  PropertyPolicies,
+  PropertyRoom,
+  PropertyType,
+  PropertyVideo,
+} from "@/src/types/models";
 
 export interface CreatePropertyInput {
   name: string;
+  propertyCategory?: PropertyCategory;
+  propertySubtype?: string;
   propertyType: PropertyType;
+  legalOwnerName: string;
+  propertyManagerName?: string;
+  contactEmail?: string;
   description: string;
   address: string;
+  locality?: string;
   city: string;
   state: string;
   country?: string;
   postalCode?: string;
+  location?: {
+    latitude?: number | null;
+    longitude?: number | null;
+    address?: string;
+    locality?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    postalCode?: string;
+  };
   pricePerDay: number;
   maxGuests: number;
+  rooms?: PropertyRoom[];
   amenities: string[];
   images: string[];
+  categorizedPhotos?: PropertyCategorizedPhotos;
+  videos?: PropertyVideo[];
   contactPhone?: string;
   checkInTime: string;
   checkOutTime: string;
+  policies?: PropertyPolicies;
+  finance?: PropertyFinance;
+  legal?: PropertyLegal;
+}
+
+export interface GeocodeAddress {
+  street: string;
+  locality: string;
+  city: string;
+  state: string;
+  country: string;
+  postalCode: string;
+  formatted?: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface ReverseGeocodeResponse {
+  success: boolean;
+  address: GeocodeAddress;
+  message?: string;
+}
+
+export interface UploadMediaResponse {
+  success: boolean;
+  url: string;
+  fileName: string;
+  sizeBytes: number;
+  mimeType: string;
 }
 
 export interface SearchPropertiesParams {
@@ -74,6 +133,26 @@ export const propertyService = {
 
   getMyProperties(token?: string) {
     return apiFetch<PropertiesListResponse>("/properties/owner/me", { token });
+  },
+
+  getOwnerPropertyById(id: string, token?: string) {
+    return apiFetch<PropertyDetailResponse>(`/properties/owner/property/${id}`, { token });
+  },
+
+  reverseGeocode(lat: number, lng: number) {
+    return apiFetch<ReverseGeocodeResponse>(
+      `/properties/geocode/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`
+    );
+  },
+
+  uploadMedia(file: File, token?: string) {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiFetch<UploadMediaResponse>("/properties/upload-media", {
+      method: "POST",
+      body: formData,
+      token,
+    });
   },
 
   getOwnerStats(token?: string) {
