@@ -322,7 +322,7 @@ export function HotelOwnerPropertiesView() {
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
                       <span style={{ fontSize: "11px", fontWeight: 600, textTransform: "uppercase", background: "#f0f4f2", color: "#173D32", padding: "2px 6px", borderRadius: "3px" }}>
-                        {prop.propertyType}
+                        {prop.propertySubtype || prop.propertyType}
                       </span>
                       <span style={{ padding: "3px 8px", borderRadius: "12px", fontSize: "11px", fontWeight: 600, background: badge.bg, color: badge.color }}>
                         {badge.label}
@@ -336,6 +336,7 @@ export function HotelOwnerPropertiesView() {
                     </p>
                     <div style={{ fontSize: "12px", color: "#555" }}>
                       👥 {maxGuests} max guests · 🛏️ {bedrooms} beds · 🚿 {bathrooms} baths
+                      {prop.rooms && prop.rooms.length > 0 ? ` · 🚪 ${prop.rooms.length} room types` : ""}
                     </div>
                   </div>
                 </div>

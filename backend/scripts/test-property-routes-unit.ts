@@ -170,6 +170,7 @@ async function run() {
       },
       body: JSON.stringify({
         name: "Himalayan Pine Villa",
+        legalOwnerName: "Rajesh Kumar",
         description: "Serene boutique mountain stay surrounded by pine forests.",
         propertyType: "villa",
         address: "Old Manali Road",

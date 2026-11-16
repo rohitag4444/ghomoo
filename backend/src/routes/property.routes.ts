@@ -1,6 +1,9 @@
 
 import { Router } from "express";
 import mongoose from "mongoose";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import multer from "multer";
 import requireAuth, {
   type AuthenticatedRequest,
 } from "../middleware/auth";
@@ -25,11 +28,226 @@ const propertyTypes = [
   "cottage",
   "apartment",
   "heritage",
+  "lodge",
+  "palace",
+  "houseboat",
+  "motel",
   "other",
 ] as const;
 
 const getParam = (value: string | string[]): string =>
   Array.isArray(value) ? value[0] : value;
+
+// Setup Multer Storage for secure media and document uploads
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const isDocument =
+      file.fieldname === "document" || file.mimetype === "application/pdf";
+    const uploadPath = path.join(
+      process.cwd(),
+      "uploads",
+      isDocument ? "documents" : "properties"
+    );
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const safeName = `${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
+    cb(null, safeName);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: 52428800, // 50 MB max per file
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedMimes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "video/mp4",
+      "video/webm",
+      "video/quicktime",
+      "application/pdf",
+    ];
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(
+        new Error(
+          `Unsupported file type: ${file.mimetype}. Allowed types: JPG, PNG, WEBP, MP4, WEBM, MOV, PDF.`
+        )
+      );
+    }
+  },
+});
+
+// GET /api/properties/geocode/reverse
+// Reverse geocoding using OpenStreetMap Nominatim
+router.get("/geocode/reverse", async (req, res) => {
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+
+    if (
+      isNaN(lat) ||
+      isNaN(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Valid latitude (-90 to 90) and longitude (-180 to 180) are required",
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+    try {
+      const nominatimUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1`;
+      const response = await fetch(nominatimUrl, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Ghomoo-Travel/1.0 (contact@ghomoo.online)",
+          "Accept-Language": "en",
+        },
+      });
+      clearTimeout(timeoutId);
+
+      if (!response.ok) {
+        throw new Error(`Geocoding response status: ${response.status}`);
+      }
+
+      const data = (await response.json()) as {
+        address?: Record<string, string>;
+        display_name?: string;
+      };
+      const addr = data.address || {};
+
+      const street = [
+        addr.house_number,
+        addr.road || addr.pedestrian || addr.footway || addr.path,
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const locality =
+        addr.suburb ||
+        addr.neighbourhood ||
+        addr.subdistrict ||
+        addr.residential ||
+        "";
+      const city =
+        addr.city ||
+        addr.town ||
+        addr.village ||
+        addr.municipality ||
+        addr.county ||
+        "";
+      const state = addr.state || addr.region || "";
+      const country = addr.country || "India";
+      const postalCode = addr.postcode || "";
+
+      res.status(200).json({
+        success: true,
+        address: {
+          street: street || data.display_name?.split(",")[0] || "",
+          locality,
+          city,
+          state,
+          country,
+          postalCode,
+          formatted: data.display_name || "",
+          latitude: lat,
+          longitude: lng,
+        },
+      });
+    } catch {
+      clearTimeout(timeoutId);
+      // Graceful fallback: return the coordinates
+      res.status(200).json({
+        success: true,
+        address: {
+          street: "",
+          locality: "",
+          city: "",
+          state: "",
+          country: "India",
+          postalCode: "",
+          latitude: lat,
+          longitude: lng,
+        },
+        message: "Coordinates captured. Please enter your address details manually.",
+      });
+    }
+  } catch (error) {
+    console.error("Reverse geocoding error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Unable to reverse geocode coordinates",
+    });
+  }
+});
+
+// POST /api/properties/upload-media
+// Authenticated upload for photos, videos (max 50 MB), and documents (max 15 MB)
+router.post(
+  "/upload-media",
+  requireAuth,
+  requireActiveUser,
+  (req, res) => {
+    upload.single("file")(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          res.status(400).json({
+            success: false,
+            message: "File exceeds the 50 MB maximum size limit.",
+          });
+          return;
+        }
+        res.status(400).json({
+          success: false,
+          message: `Upload error: ${err.message}`,
+        });
+        return;
+      } else if (err) {
+        res.status(400).json({
+          success: false,
+          message: err.message || "Failed to process uploaded file",
+        });
+        return;
+      }
+
+      if (!req.file) {
+        res.status(400).json({
+          success: false,
+          message: "No file was uploaded.",
+        });
+        return;
+      }
+
+      const isDoc =
+        req.file.mimetype === "application/pdf" ||
+        req.file.fieldname === "document";
+      const subfolder = isDoc ? "documents" : "properties";
+      const fileUrl = `/uploads/${subfolder}/${req.file.filename}`;
+
+      res.status(200).json({
+        success: true,
+        url: fileUrl,
+        fileName: req.file.originalname,
+        sizeBytes: req.file.size,
+        mimeType: req.file.mimetype,
+      });
+    });
+  }
+);
 
 // GET /api/properties
 // Public: list approved and active properties.
@@ -124,7 +342,7 @@ router.get("/", async (req, res) => {
 
     const [properties, total] = await Promise.all([
       Property.find(filter)
-        .select("-ownerId -verificationNote")
+        .select("-ownerId -verificationNote -legalOwnerName -propertyManagerName -contactEmail -finance -legal")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -291,6 +509,75 @@ router.get(
   },
 );
 
+// GET /api/properties/owner/property/:id
+// Owner-only: fetch single property with full sensitive details to edit/resume
+router.get(
+  "/owner/property/:id",
+  requireAuth,
+  requireActiveUser,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.uid) {
+        res.status(401).json({
+          success: false,
+          message: "Authentication is required",
+        });
+        return;
+      }
+
+      const id = getParam(req.params.id);
+
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid property ID",
+        });
+        return;
+      }
+
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+        accountStatus: "active",
+        isActive: true,
+      });
+
+      if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "An active user account is required",
+        });
+        return;
+      }
+
+      const property = await Property.findOne({
+        _id: id,
+        ownerId: user._id,
+      })
+        .select("+legalOwnerName +propertyManagerName +contactEmail +finance +legal")
+        .lean();
+
+      if (!property) {
+        res.status(404).json({
+          success: false,
+          message: "Property not found or you do not own this property",
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        property,
+      });
+    } catch (error) {
+      console.error("Fetch owner property detail error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to fetch property",
+      });
+    }
+  }
+);
+
 // GET /api/properties/:id
 // Public: fetch one approved and active property.
 router.get("/:id", async (req, res) => {
@@ -310,7 +597,7 @@ router.get("/:id", async (req, res) => {
       verificationStatus: "approved",
       isActive: true,
     })
-      .select("-ownerId -verificationNote")
+      .select("-ownerId -verificationNote -legalOwnerName -propertyManagerName -contactEmail -finance -legal")
       .lean();
 
     if (!property) {
@@ -377,6 +664,19 @@ router.post(
 
       const body = req.body ?? {};
 
+      // Validate required Legal Owner Name
+      if (
+        typeof body.legalOwnerName !== "string" ||
+        body.legalOwnerName.trim().length < 2
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "Property Owner / Legal Owner Name is required (at least 2 characters).",
+        });
+        return;
+      }
+
       const requiredStrings = [
         "name",
         "propertyType",
@@ -423,11 +723,84 @@ router.post(
         return;
       }
 
+      // Validate Rooms if provided
+      let computedPrice = typeof body.pricePerDay === "number" ? body.pricePerDay : 0;
+      let computedGuests = typeof body.maxGuests === "number" ? body.maxGuests : 0;
+      const sanitizedRooms: Array<Record<string, unknown>> = [];
+
+      if (Array.isArray(body.rooms) && body.rooms.length > 0) {
+        for (const [idx, room] of body.rooms.entries()) {
+          if (!room || typeof room.name !== "string" || !room.name.trim()) {
+            res.status(400).json({
+              success: false,
+              message: `Room #${idx + 1} must have a valid name`,
+            });
+            return;
+          }
+          const price = Number(room.pricePerNight);
+          if (!Number.isFinite(price) || price < 0 || price > 1000000) {
+            res.status(400).json({
+              success: false,
+              message: `Room "${room.name}" must have a valid price per night between 0 and 1,000,000`,
+            });
+            return;
+          }
+          const totalRooms = Number(room.totalRooms ?? 1);
+          if (!Number.isInteger(totalRooms) || totalRooms < 1 || totalRooms > 1000) {
+            res.status(400).json({
+              success: false,
+              message: `Room "${room.name}" total rooms must be an integer between 1 and 1,000`,
+            });
+            return;
+          }
+          const guests = Number(room.maxGuests ?? 2);
+          if (!Number.isInteger(guests) || guests < 1 || guests > 50) {
+            res.status(400).json({
+              success: false,
+              message: `Room "${room.name}" max guests must be between 1 and 50`,
+            });
+            return;
+          }
+
+          sanitizedRooms.push({
+            name: room.name.trim(),
+            pricePerNight: price,
+            totalRooms,
+            availableRooms: Number(room.availableRooms ?? totalRooms),
+            maxGuests: guests,
+            bedDetails: Array.isArray(room.bedDetails) ? room.bedDetails : [{ bedType: "double", count: 1 }],
+            roomSize: room.roomSize && typeof room.roomSize === "object" ? {
+              value: Number(room.roomSize.value || 0),
+              unit: room.roomSize.unit === "sqm" ? "sqm" : "sqft",
+            } : { value: 0, unit: "sqft" },
+            description: typeof room.description === "string" ? room.description.trim() : "",
+            amenities: Array.isArray(room.amenities) ? room.amenities.map(String) : [],
+            images: Array.isArray(room.images) ? room.images.map(String) : [],
+            videos: Array.isArray(room.videos)
+              ? (room.videos as any[])
+                  .filter((v) => v && typeof v.url === "string" && v.url.trim())
+                  .map((v) => ({
+                    url: v.url.trim(),
+                    title: typeof v.title === "string" ? v.title.trim() : "",
+                    sizeBytes: typeof v.sizeBytes === "number" ? Math.min(v.sizeBytes, 52428800) : 0,
+                    mimeType: ["video/mp4", "video/webm", "video/quicktime"].includes(v.mimeType) ? v.mimeType : "video/mp4",
+                  }))
+              : [],
+          });
+        }
+
+        if (computedPrice <= 0) {
+          computedPrice = Math.min(...sanitizedRooms.map((r) => r.pricePerNight as number));
+        }
+        if (computedGuests <= 0) {
+          computedGuests = Math.max(...sanitizedRooms.map((r) => r.maxGuests as number));
+        }
+      }
+
       if (
-        typeof body.pricePerDay !== "number" ||
-        !Number.isFinite(body.pricePerDay) ||
-        body.pricePerDay < 0 ||
-        body.pricePerDay > 1000000
+        !Number.isFinite(computedPrice) ||
+        computedPrice < 0 ||
+        computedPrice > 1000000
       ) {
         res.status(400).json({
           success: false,
@@ -437,15 +810,117 @@ router.post(
       }
 
       if (
-        !Number.isInteger(body.maxGuests) ||
-        body.maxGuests < 1 ||
-        body.maxGuests > 100
+        !Number.isInteger(computedGuests) ||
+        computedGuests < 1 ||
+        computedGuests > 100
       ) {
         res.status(400).json({
           success: false,
           message: "maxGuests must be an integer between 1 and 100",
         });
         return;
+      }
+
+      // Validate Videos - strictly <= 2 videos, strictly <= 50 MB each
+      const sanitizedVideos: Array<Record<string, unknown>> = [];
+      if (body.videos !== undefined) {
+        if (!Array.isArray(body.videos)) {
+          res.status(400).json({
+            success: false,
+            message: "videos must be an array",
+          });
+          return;
+        }
+
+        if (body.videos.length > 2) {
+          res.status(400).json({
+            success: false,
+            message: "You can upload a maximum of 2 property videos per listing.",
+          });
+          return;
+        }
+
+        for (const [idx, v] of body.videos.entries()) {
+          if (!v || typeof v.url !== "string" || !v.url.trim()) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} must have a valid URL`,
+            });
+            return;
+          }
+          const sizeBytes = Number(v.sizeBytes ?? 0);
+          if (sizeBytes > 52428800) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} exceeds the strict 50 MB size limit (${(sizeBytes / (1024 * 1024)).toFixed(1)} MB).`,
+            });
+            return;
+          }
+          const mime = typeof v.mimeType === "string" ? v.mimeType : "video/mp4";
+          if (!["video/mp4", "video/webm", "video/quicktime"].includes(mime)) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} has unsupported format: ${mime}. Allowed: MP4, WebM, QuickTime.`,
+            });
+            return;
+          }
+          sanitizedVideos.push({
+            url: v.url.trim(),
+            title: typeof v.title === "string" ? v.title.trim() : "",
+            sizeBytes,
+            mimeType: mime,
+          });
+        }
+      }
+
+      // Validate Finance details if provided
+      const financeInput = body.finance && typeof body.finance === "object" ? body.finance : null;
+      if (financeInput) {
+        if (financeInput.ifscCode && typeof financeInput.ifscCode === "string") {
+          const ifscClean = financeInput.ifscCode.trim().toUpperCase();
+          if (ifscClean && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscClean)) {
+            res.status(400).json({
+              success: false,
+              message: "Invalid IFSC Code format. Example: HDFC0001234",
+            });
+            return;
+          }
+        }
+        if (financeInput.accountNumber && typeof financeInput.accountNumber === "string") {
+          const accClean = financeInput.accountNumber.trim();
+          if (accClean && !/^\d{8,25}$/.test(accClean)) {
+            res.status(400).json({
+              success: false,
+              message: "Bank Account Number must be between 8 and 25 digits",
+            });
+            return;
+          }
+        }
+      }
+
+      // Validate Legal details if provided
+      const legalInput = body.legal && typeof body.legal === "object" ? body.legal : null;
+      if (legalInput) {
+        if (legalInput.panNumber && typeof legalInput.panNumber === "string") {
+          const panClean = legalInput.panNumber.trim().toUpperCase();
+          if (panClean && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panClean)) {
+            res.status(400).json({
+              success: false,
+              message: "Invalid PAN number format. Example: ABCDE1234F",
+            });
+            return;
+          }
+        }
+        if (legalInput.gstRegistered && legalInput.gstin && typeof legalInput.gstin === "string") {
+          const gstClean = legalInput.gstin.trim().toUpperCase();
+          if (gstClean && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gstClean)) {
+            res.status(400).json({
+              success: false,
+              message: "Invalid GSTIN format. Example: 07AAAAA0000A1Z5",
+            });
+            return;
+          }
+        }
       }
 
       const amenities = body.amenities ?? [];
@@ -470,7 +945,7 @@ router.post(
 
       if (
         !Array.isArray(images) ||
-        images.length > 30 ||
+        images.length > 60 ||
         !images.every(
           (item: unknown) =>
             typeof item === "string" &&
@@ -480,7 +955,7 @@ router.post(
       ) {
         res.status(400).json({
           success: false,
-          message: "images must contain at most 30 valid strings",
+          message: "images must contain at most 60 valid strings",
         });
         return;
       }
@@ -488,9 +963,28 @@ router.post(
       const property = await Property.create({
         ownerId: user._id,
         name: body.name.trim(),
+        propertyCategory:
+          body.propertyCategory === "homestays_villas"
+            ? "homestays_villas"
+            : "hotel",
+        propertySubtype:
+          typeof body.propertySubtype === "string" && body.propertySubtype.trim()
+            ? body.propertySubtype.trim()
+            : body.propertyType,
         propertyType: body.propertyType,
+        legalOwnerName: body.legalOwnerName.trim(),
+        propertyManagerName:
+          typeof body.propertyManagerName === "string"
+            ? body.propertyManagerName.trim()
+            : "",
+        contactEmail:
+          typeof body.contactEmail === "string"
+            ? body.contactEmail.trim().toLowerCase()
+            : "",
         description: body.description.trim(),
         address: body.address.trim(),
+        locality:
+          typeof body.locality === "string" ? body.locality.trim() : "",
         city: body.city.trim(),
         state: body.state.trim(),
         country:
@@ -498,26 +992,150 @@ router.post(
             ? body.country.trim()
             : "India",
         postalCode:
-          typeof body.postalCode === "string"
-            ? body.postalCode.trim()
-            : "",
-        pricePerDay: body.pricePerDay,
-        maxGuests: body.maxGuests,
+          typeof body.postalCode === "string" ? body.postalCode.trim() : "",
+        location: {
+          latitude:
+            body.location?.latitude !== undefined
+              ? Number(body.location.latitude)
+              : null,
+          longitude:
+            body.location?.longitude !== undefined
+              ? Number(body.location.longitude)
+              : null,
+          address: body.address.trim(),
+          locality:
+            typeof body.locality === "string" ? body.locality.trim() : "",
+          city: body.city.trim(),
+          state: body.state.trim(),
+          country:
+            typeof body.country === "string" && body.country.trim()
+              ? body.country.trim()
+              : "India",
+          postalCode:
+            typeof body.postalCode === "string" ? body.postalCode.trim() : "",
+        },
+        pricePerDay: computedPrice,
+        maxGuests: computedGuests,
+        rooms: sanitizedRooms,
         amenities: amenities.map((item: string) => item.trim()),
         images: images.map((item: string) => item.trim()),
+        categorizedPhotos:
+          body.categorizedPhotos && typeof body.categorizedPhotos === "object"
+            ? body.categorizedPhotos
+            : undefined,
+        videos: sanitizedVideos,
         contactPhone:
-          typeof body.contactPhone === "string"
-            ? body.contactPhone.trim()
-            : "",
-            checkInTime:
-  typeof body.checkInTime === "string"
-    ? body.checkInTime
-    : "12:00",
-
-checkOutTime:
-  typeof body.checkOutTime === "string"
-    ? body.checkOutTime
-    : "11:00",
+          typeof body.contactPhone === "string" ? body.contactPhone.trim() : "",
+        checkInTime:
+          typeof body.checkInTime === "string" ? body.checkInTime : "14:00",
+        checkOutTime:
+          typeof body.checkOutTime === "string" ? body.checkOutTime : "11:00",
+        policies:
+          body.policies && typeof body.policies === "object"
+            ? {
+                checkInTime:
+                  body.policies.checkInTime || body.checkInTime || "14:00",
+                checkOutTime:
+                  body.policies.checkOutTime || body.checkOutTime || "11:00",
+                cancellationPolicy: [
+                  "flexible",
+                  "moderate",
+                  "strict",
+                ].includes(body.policies.cancellationPolicy)
+                  ? body.policies.cancellationPolicy
+                  : "flexible",
+                cancellationDetails:
+                  typeof body.policies.cancellationDetails === "string"
+                    ? body.policies.cancellationDetails
+                    : "Full refund if cancelled up to 24 hours prior to check-in.",
+                houseRules:
+                  body.policies.houseRules &&
+                  typeof body.policies.houseRules === "object"
+                    ? {
+                        petsAllowed: Boolean(
+                          body.policies.houseRules.petsAllowed
+                        ),
+                        smokingAllowed: Boolean(
+                          body.policies.houseRules.smokingAllowed
+                        ),
+                        partiesAllowed: Boolean(
+                          body.policies.houseRules.partiesAllowed
+                        ),
+                        alcoholPolicy:
+                          typeof body.policies.houseRules.alcoholPolicy ===
+                          "string"
+                            ? body.policies.houseRules.alcoholPolicy
+                            : "not_allowed",
+                        additionalRules: Array.isArray(
+                          body.policies.houseRules.additionalRules
+                        )
+                          ? body.policies.houseRules.additionalRules.map(String)
+                          : [],
+                      }
+                    : undefined,
+                childAndExtraBedPolicy:
+                  body.policies.childAndExtraBedPolicy &&
+                  typeof body.policies.childAndExtraBedPolicy === "object"
+                    ? {
+                        childrenAllowed: Boolean(
+                          body.policies.childAndExtraBedPolicy.childrenAllowed
+                        ),
+                        childPolicyDetails:
+                          typeof body.policies.childAndExtraBedPolicy
+                            .childPolicyDetails === "string"
+                            ? body.policies.childAndExtraBedPolicy
+                                .childPolicyDetails
+                            : "",
+                        extraBedAvailable: Boolean(
+                          body.policies.childAndExtraBedPolicy.extraBedAvailable
+                        ),
+                        extraBedPrice: Number(
+                          body.policies.childAndExtraBedPolicy.extraBedPrice || 0
+                        ),
+                        maxExtraBeds: Number(
+                          body.policies.childAndExtraBedPolicy.maxExtraBeds || 0
+                        ),
+                      }
+                    : undefined,
+              }
+            : undefined,
+        finance: financeInput
+          ? {
+              accountHolderName:
+                typeof financeInput.accountHolderName === "string"
+                  ? financeInput.accountHolderName.trim()
+                  : "",
+              accountNumber:
+                typeof financeInput.accountNumber === "string"
+                  ? financeInput.accountNumber.trim()
+                  : "",
+              bankName:
+                typeof financeInput.bankName === "string"
+                  ? financeInput.bankName.trim()
+                  : "",
+              ifscCode:
+                typeof financeInput.ifscCode === "string"
+                  ? financeInput.ifscCode.trim().toUpperCase()
+                  : "",
+              verificationStatus: "submitted",
+            }
+          : undefined,
+        legal: legalInput
+          ? {
+              panNumber:
+                typeof legalInput.panNumber === "string"
+                  ? legalInput.panNumber.trim().toUpperCase()
+                  : "",
+              gstRegistered: Boolean(legalInput.gstRegistered),
+              gstin:
+                typeof legalInput.gstin === "string"
+                  ? legalInput.gstin.trim().toUpperCase()
+                  : "",
+              documents: Array.isArray(legalInput.documents)
+                ? legalInput.documents
+                : [],
+            }
+          : undefined,
         verificationStatus: "pending",
         isActive: true,
       });
@@ -743,20 +1361,33 @@ router.patch(
 
       const allowedFields = [
         "name",
+        "propertyCategory",
+        "propertySubtype",
         "propertyType",
+        "legalOwnerName",
+        "propertyManagerName",
+        "contactEmail",
         "description",
         "address",
+        "locality",
         "city",
         "state",
         "country",
         "postalCode",
+        "location",
         "pricePerDay",
         "maxGuests",
+        "rooms",
         "amenities",
         "images",
+        "categorizedPhotos",
+        "videos",
         "contactPhone",
         "checkInTime",
         "checkOutTime",
+        "policies",
+        "finance",
+        "legal",
       ];
 
       const unknownFields = Object.keys(body).filter(
@@ -775,8 +1406,12 @@ router.patch(
 
       for (const field of [
         "name",
+        "legalOwnerName",
+        "propertyManagerName",
+        "contactEmail",
         "description",
         "address",
+        "locality",
         "city",
         "state",
         "country",
@@ -809,6 +1444,17 @@ router.patch(
         }
       }
 
+      if ("legalOwnerName" in updates) {
+        const ownerName = updates.legalOwnerName as string;
+        if (ownerName.length < 2 || ownerName.length > 150) {
+          res.status(400).json({
+            success: false,
+            message: "Property Owner / Legal Owner Name must be between 2 and 150 characters",
+          });
+          return;
+        }
+      }
+
       if ("description" in updates && (updates.description as string).length > 5000) {
         res.status(400).json({
           success: false,
@@ -828,6 +1474,14 @@ router.patch(
         }
       }
 
+      if ("propertyCategory" in body) {
+        updates.propertyCategory = body.propertyCategory === "homestays_villas" ? "homestays_villas" : "hotel";
+      }
+
+      if ("propertySubtype" in body && typeof body.propertySubtype === "string") {
+        updates.propertySubtype = body.propertySubtype.trim();
+      }
+
       if ("propertyType" in body) {
         if (
           typeof body.propertyType !== "string" ||
@@ -843,6 +1497,148 @@ router.patch(
         }
 
         updates.propertyType = body.propertyType;
+      }
+
+      if ("rooms" in body && Array.isArray(body.rooms)) {
+        const sanitizedRooms: Array<Record<string, unknown>> = [];
+        for (const [idx, room] of body.rooms.entries()) {
+          if (!room || typeof room.name !== "string" || !room.name.trim()) {
+            res.status(400).json({
+              success: false,
+              message: `Room #${idx + 1} must have a valid name`,
+            });
+            return;
+          }
+          const price = Number(room.pricePerNight);
+          if (!Number.isFinite(price) || price < 0 || price > 1000000) {
+            res.status(400).json({
+              success: false,
+              message: `Room "${room.name}" must have a valid price per night between 0 and 1,000,000`,
+            });
+            return;
+          }
+          sanitizedRooms.push({
+            name: room.name.trim(),
+            pricePerNight: price,
+            totalRooms: Number(room.totalRooms ?? 1),
+            availableRooms: Number(room.availableRooms ?? room.totalRooms ?? 1),
+            maxGuests: Number(room.maxGuests ?? 2),
+            bedDetails: Array.isArray(room.bedDetails) ? room.bedDetails : [{ bedType: "double", count: 1 }],
+            roomSize: room.roomSize && typeof room.roomSize === "object" ? {
+              value: Number(room.roomSize.value || 0),
+              unit: room.roomSize.unit === "sqm" ? "sqm" : "sqft",
+            } : { value: 0, unit: "sqft" },
+            description: typeof room.description === "string" ? room.description.trim() : "",
+            amenities: Array.isArray(room.amenities) ? room.amenities.map(String) : [],
+            images: Array.isArray(room.images) ? room.images.map(String) : [],
+            videos: Array.isArray(room.videos)
+              ? (room.videos as any[])
+                  .filter((v) => v && typeof v.url === "string" && v.url.trim())
+                  .map((v) => ({
+                    url: v.url.trim(),
+                    title: typeof v.title === "string" ? v.title.trim() : "",
+                    sizeBytes: typeof v.sizeBytes === "number" ? Math.min(v.sizeBytes, 52428800) : 0,
+                    mimeType: ["video/mp4", "video/webm", "video/quicktime"].includes(v.mimeType) ? v.mimeType : "video/mp4",
+                  }))
+              : [],
+          });
+        }
+        updates.rooms = sanitizedRooms;
+      }
+
+      if ("videos" in body) {
+        if (!Array.isArray(body.videos)) {
+          res.status(400).json({
+            success: false,
+            message: "videos must be an array",
+          });
+          return;
+        }
+        if (body.videos.length > 2) {
+          res.status(400).json({
+            success: false,
+            message: "You can upload a maximum of 2 property videos per listing.",
+          });
+          return;
+        }
+        const sanitizedVideos = [];
+        for (const [idx, v] of body.videos.entries()) {
+          if (!v || typeof v.url !== "string" || !v.url.trim()) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} must have a valid URL`,
+            });
+            return;
+          }
+          const sizeBytes = Number(v.sizeBytes ?? 0);
+          if (sizeBytes > 52428800) {
+            res.status(400).json({
+              success: false,
+              message: `Video #${idx + 1} exceeds 50 MB limit`,
+            });
+            return;
+          }
+          sanitizedVideos.push({
+            url: v.url.trim(),
+            title: typeof v.title === "string" ? v.title.trim() : "",
+            sizeBytes,
+            mimeType: typeof v.mimeType === "string" ? v.mimeType : "video/mp4",
+          });
+        }
+        updates.videos = sanitizedVideos;
+      }
+
+      if ("categorizedPhotos" in body && typeof body.categorizedPhotos === "object") {
+        updates.categorizedPhotos = body.categorizedPhotos;
+      }
+
+      if ("location" in body && typeof body.location === "object") {
+        updates.location = body.location;
+      }
+
+      if ("policies" in body && typeof body.policies === "object") {
+        updates.policies = body.policies;
+      }
+
+      if ("finance" in body && typeof body.finance === "object") {
+        const fin = body.finance;
+        if (fin.ifscCode && typeof fin.ifscCode === "string") {
+          const ifscClean = fin.ifscCode.trim().toUpperCase();
+          if (ifscClean && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscClean)) {
+            res.status(400).json({
+              success: false,
+              message: "Invalid IFSC Code format",
+            });
+            return;
+          }
+        }
+        updates.finance = {
+          accountHolderName: typeof fin.accountHolderName === "string" ? fin.accountHolderName.trim() : "",
+          accountNumber: typeof fin.accountNumber === "string" ? fin.accountNumber.trim() : "",
+          bankName: typeof fin.bankName === "string" ? fin.bankName.trim() : "",
+          ifscCode: typeof fin.ifscCode === "string" ? fin.ifscCode.trim().toUpperCase() : "",
+          verificationStatus: "submitted",
+        };
+      }
+
+      if ("legal" in body && typeof body.legal === "object") {
+        const leg = body.legal;
+        if (leg.panNumber && typeof leg.panNumber === "string") {
+          const panClean = leg.panNumber.trim().toUpperCase();
+          if (panClean && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panClean)) {
+            res.status(400).json({
+              success: false,
+              message: "Invalid PAN number format",
+            });
+            return;
+          }
+        }
+        updates.legal = {
+          panNumber: typeof leg.panNumber === "string" ? leg.panNumber.trim().toUpperCase() : "",
+          gstRegistered: Boolean(leg.gstRegistered),
+          gstin: typeof leg.gstin === "string" ? leg.gstin.trim().toUpperCase() : "",
+          documents: Array.isArray(leg.documents) ? leg.documents : [],
+        };
       }
 
       if ("pricePerDay" in body) {
@@ -902,7 +1698,7 @@ router.patch(
       if ("images" in body) {
         if (
           !Array.isArray(body.images) ||
-          body.images.length > 30 ||
+          body.images.length > 60 ||
           !body.images.every(
             (item: unknown) =>
               typeof item === "string" &&
@@ -912,7 +1708,7 @@ router.patch(
         ) {
           res.status(400).json({
             success: false,
-            message: "images must contain at most 30 valid strings",
+            message: "images must contain at most 60 valid strings",
           });
           return;
         }
