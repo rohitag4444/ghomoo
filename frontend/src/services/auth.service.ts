@@ -28,6 +28,10 @@ export const authService = {
     return firebaseAuthService.signIn(payload.email, payload.password);
   },
 
+  loginWithGoogle(accountType?: "traveller" | "guide") {
+    return firebaseAuthService.signInWithGoogle(accountType);
+  },
+
   logout(_token?: string) {
     void _token;
     return firebaseAuthService.signOut();

@@ -14,6 +14,7 @@ interface AuthContextValue {
   loading: boolean;
   error: string | null;
   signIn: (email: string, password: string) => Promise<AuthSession>;
+  signInWithGoogle: (accountType?: "traveller" | "guide") => Promise<AuthSession>;
   register: (
     name: string,
     email: string,
@@ -35,10 +36,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const configError = getFirebaseConfigError();
     if (configError) return;
 
+    let active = true;
     let unsubscribe: (() => void) | undefined;
 
     try {
-      unsubscribe = onAuthStateChanged(getFirebaseAuth(), (firebaseUser) => {
+      const auth = getFirebaseAuth();
+
+      void firebaseAuthService
+        .processGoogleRedirectResult()
+        .then((redirectSession) => {
+          if (!active || !redirectSession) return;
+          setSession(redirectSession);
+          setError(null);
+          setLoading(false);
+        })
+        .catch((authError: unknown) => {
+          if (!active) return;
+          setError(getAuthErrorMessage(authError));
+          setLoading(false);
+        });
+
+      unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+        if (!active) return;
         if (!firebaseUser) {
           setSession(null);
           setLoading(false);
@@ -49,29 +68,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void firebaseAuthService
           .restore(firebaseUser)
           .then((nextSession) => {
+            if (!active) return;
             setSession(nextSession);
             setError(null);
           })
           .catch((authError: unknown) => {
+            if (!active) return;
             setSession(null);
             setError(getAuthErrorMessage(authError));
           })
-          .finally(() => setLoading(false));
+          .finally(() => {
+            if (active) setLoading(false);
+          });
       });
     } catch (authError: unknown) {
       queueMicrotask(() => {
+        if (!active) return;
         setError(getAuthErrorMessage(authError));
         setLoading(false);
       });
     }
 
-    return () => unsubscribe?.();
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   async function signIn(email: string, password: string) {
     setError(null);
     try {
       const nextSession = await firebaseAuthService.signIn(email, password);
+      setSession(nextSession);
+      return nextSession;
+    } catch (authError: unknown) {
+      const message = getAuthErrorMessage(authError);
+      setError(message);
+      throw new Error(message);
+    }
+  }
+
+  async function signInWithGoogle(accountType?: "traveller" | "guide") {
+    setError(null);
+    try {
+      const nextSession = await firebaseAuthService.signInWithGoogle(accountType);
       setSession(nextSession);
       return nextSession;
     } catch (authError: unknown) {
@@ -111,7 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, loading, error, signIn, register, signOut: handleSignOut }}>
+    <AuthContext.Provider value={{ session, loading, error, signIn, signInWithGoogle, register, signOut: handleSignOut }}>
       {children}
     </AuthContext.Provider>
   );
