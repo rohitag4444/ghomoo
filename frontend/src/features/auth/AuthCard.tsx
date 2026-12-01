@@ -8,9 +8,62 @@ import { useAuth } from "@/src/context/AuthContext";
 type AuthMode = "login" | "signup";
 type AccountType = "traveller" | "guide";
 
+function getPostAuthRoute(
+  user: { role: string; guideStatus?: string | null },
+  preferGuideDashboard = false,
+): string {
+  if (preferGuideDashboard) return "/guide-dashboard";
+  if (user.role === "admin") return "/admin/guide-applications";
+  if (
+    user.role === "guide" ||
+    user.guideStatus === "approved" ||
+    user.guideStatus === "pending" ||
+    user.guideStatus === "rejected"
+  ) {
+    return "/guide-dashboard";
+  }
+  return "/dashboard";
+}
+
+function GoogleLogo() {
+  return (
+    <svg
+      className="auth-google-icon"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      aria-hidden="true"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
 export default function AuthCard({ mode }: { mode: AuthMode }) {
   const router = useRouter();
-  const { session, loading: authLoading, signIn, register, error: authError } = useAuth();
+  const {
+    session,
+    loading: authLoading,
+    signIn,
+    signInWithGoogle,
+    register,
+    error: authError,
+  } = useAuth();
   const [accountType, setAccountType] = useState<AccountType>("traveller");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -20,6 +73,8 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const isBusy = submitting || googleSubmitting;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -35,21 +90,36 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
 
   useEffect(() => {
     if (!authLoading && session) {
-      router.replace(
-        session.user.role === "admin"
-          ? "/admin/guide-applications"
-          : session.user.role === "guide" ||
-              session.user.guideStatus === "approved" ||
-              session.user.guideStatus === "pending" ||
-              session.user.guideStatus === "rejected"
-            ? "/guide-dashboard"
-            : "/dashboard",
-      );
+      router.replace(getPostAuthRoute(session.user));
     }
   }, [session, authLoading, router]);
 
+  async function handleGoogleSignIn() {
+    if (isBusy) return;
+    setError("");
+    setGoogleSubmitting(true);
+    try {
+      const nextSession = await signInWithGoogle(
+        mode === "signup" ? accountType : undefined,
+      );
+      router.push(
+        getPostAuthRoute(
+          nextSession.user,
+          mode === "signup" && accountType === "guide",
+        ),
+      );
+    } catch (authErr: unknown) {
+      setError(
+        authErr instanceof Error ? authErr.message : "Google authentication failed.",
+      );
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isBusy) return;
     setError("");
 
     if (mode === "signup" && name.trim().length < 2) {
@@ -76,20 +146,12 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
           ? await signIn(email.trim(), password)
           : await register(name.trim(), email.trim(), password, accountType);
 
-      if (mode === "signup" && accountType === "guide") {
-        router.push("/guide-dashboard");
-      } else {
-        router.push(
-          nextSession.user.role === "admin"
-            ? "/admin/guide-applications"
-            : nextSession.user.role === "guide" ||
-                nextSession.user.guideStatus === "approved" ||
-                nextSession.user.guideStatus === "pending" ||
-                nextSession.user.guideStatus === "rejected"
-              ? "/guide-dashboard"
-              : "/dashboard",
-        );
-      }
+      router.push(
+        getPostAuthRoute(
+          nextSession.user,
+          mode === "signup" && accountType === "guide",
+        ),
+      );
     } catch (authErr: unknown) {
       setError(authErr instanceof Error ? authErr.message : "Authentication failed.");
     } finally {
@@ -105,6 +167,27 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
         <span className="platform-eyebrow">{mode === "login" ? "Welcome back" : "Find your way in"}</span>
         <h1>{mode === "login" ? "Sign in to Ghoomo." : "Create your Ghoomo account."}</h1>
         <p>{mode === "login" ? "Pick up where your next good story begins." : "Save places, meet local guides, and keep your travel ideas together."}</p>
+      </div>
+      <div className="auth-social-section">
+        <button
+          type="button"
+          className="auth-google-btn"
+          onClick={handleGoogleSignIn}
+          disabled={isBusy}
+          aria-busy={googleSubmitting}
+        >
+          <GoogleLogo />
+          <span>
+            {googleSubmitting
+              ? "Connecting to Google…"
+              : mode === "login"
+                ? "Continue with Google"
+                : "Sign up with Google"}
+          </span>
+        </button>
+        <div className="auth-divider" role="separator" aria-label="or">
+          <span>OR</span>
+        </div>
       </div>
       <form className="auth-form" onSubmit={submit} noValidate>
         {mode === "signup" ? (
@@ -168,7 +251,7 @@ export default function AuthCard({ mode }: { mode: AuthMode }) {
           </label>
         ) : null}
         {visibleError ? <p className="form-error" role="alert">{visibleError}</p> : null}
-        <button className="platform-button platform-button-primary auth-submit" type="submit" disabled={submitting}>
+        <button className="platform-button platform-button-primary auth-submit" type="submit" disabled={isBusy}>
           {submitting ? (mode === "login" ? "Signing in…" : "Creating account…") : mode === "login" ? "Sign in" : "Create account"}
           <span aria-hidden="true">↗</span>
         </button>

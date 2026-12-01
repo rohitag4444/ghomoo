@@ -1,8 +1,12 @@
 import {
   confirmPasswordReset,
   createUserWithEmailAndPassword,
+  getRedirectResult,
+  GoogleAuthProvider,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   verifyPasswordResetCode,
@@ -67,6 +71,18 @@ export function getAuthErrorMessage(error: unknown): string {
     case "auth/expired-action-code":
     case "auth/invalid-action-code":
       return "This password reset link is invalid or has expired.";
+    case "auth/popup-closed-by-user":
+      return "Google sign-in was cancelled before completing.";
+    case "auth/cancelled-popup-request":
+      return "Another sign-in popup is already open. Please complete or close it and try again.";
+    case "auth/popup-blocked":
+      return "The sign-in popup was blocked by your browser. Please allow popups for this site and try again.";
+    case "auth/account-exists-with-different-credential":
+      return "An account already exists with this email using a different sign-in method. Please sign in with your email and password.";
+    case "auth/operation-not-allowed":
+      return "Google sign-in is not enabled in Firebase Authentication yet.";
+    case "auth/unauthorized-domain":
+      return "This domain is not authorized for Google sign-in in Firebase Authentication.";
     default:
       if (
         error instanceof Error &&
@@ -86,7 +102,51 @@ async function getProfile(firebaseUser: FirebaseUser, token: string) {
   return toAppUser(response.data);
 }
 
-async function ensureUserProfile(
+const inFlightProfileSync = new Map<string, Promise<User>>();
+const GOOGLE_REDIRECT_ACCOUNT_TYPE_KEY = "ghoomo_google_redirect_account_type";
+let cachedRedirectResultPromise: Promise<AuthSession | null> | null = null;
+
+function savePendingRedirectAccountType(accountType?: "traveller" | "guide") {
+  if (typeof window === "undefined") return;
+  try {
+    if (accountType) {
+      window.sessionStorage.setItem(GOOGLE_REDIRECT_ACCOUNT_TYPE_KEY, accountType);
+    } else {
+      window.sessionStorage.removeItem(GOOGLE_REDIRECT_ACCOUNT_TYPE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function consumePendingRedirectAccountType(): "traveller" | "guide" | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const value = window.sessionStorage.getItem(GOOGLE_REDIRECT_ACCOUNT_TYPE_KEY);
+    window.sessionStorage.removeItem(GOOGLE_REDIRECT_ACCOUNT_TYPE_KEY);
+    return value === "guide" || value === "traveller" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeName(preferredName?: string, displayName?: string | null): string {
+  const candidate = (preferredName?.trim() || displayName?.trim() || "").slice(0, 100);
+  return candidate.length >= 2 ? candidate : "Traveller";
+}
+
+function sanitizePhotoUrl(photoUrl?: string | null): string {
+  const trimmed = photoUrl?.trim() ?? "";
+  if (!trimmed || trimmed.length > 2048) return "";
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? trimmed : "";
+  } catch {
+    return "";
+  }
+}
+
+async function syncUserProfile(
   firebaseUser: FirebaseUser,
   preferredName?: string,
   accountType?: "traveller" | "guide",
@@ -94,20 +154,29 @@ async function ensureUserProfile(
   const token = await firebaseUser.getIdToken();
 
   try {
-    return await getProfile(firebaseUser, token);
+    const existing = await getProfile(firebaseUser, token);
+    if (accountType === "guide" && existing.guideStatus === null && existing.role === "traveller") {
+      const upgradeRes = await apiFetch<ApiEnvelope<BackendUser>>("/users/me", {
+        method: "POST",
+        body: JSON.stringify({ accountType: "guide" }),
+        token,
+      });
+      if (upgradeRes.data) return toAppUser(upgradeRes.data);
+    }
+    return existing;
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 404) throw error;
   }
 
-  const nameCandidate = preferredName?.trim() || firebaseUser.displayName?.trim();
-  const validName = nameCandidate && nameCandidate.length >= 2 ? nameCandidate : "Traveller";
+  const validName = sanitizeName(preferredName, firebaseUser.displayName);
+  const validPhotoUrl = sanitizePhotoUrl(firebaseUser.photoURL);
 
   try {
     const response = await apiFetch<ApiEnvelope<BackendUser>>("/users/me", {
       method: "POST",
       body: JSON.stringify({
         name: validName,
-        profilePhotoUrl: firebaseUser.photoURL ?? "",
+        profilePhotoUrl: validPhotoUrl,
         accountType: accountType ?? "traveller",
       }),
       token,
@@ -121,6 +190,27 @@ async function ensureUserProfile(
     }
     throw error;
   }
+}
+
+async function ensureUserProfile(
+  firebaseUser: FirebaseUser,
+  preferredName?: string,
+  accountType?: "traveller" | "guide",
+): Promise<User> {
+  const existingInFlight = inFlightProfileSync.get(firebaseUser.uid);
+  if (existingInFlight) {
+    const user = await existingInFlight;
+    if (accountType === "guide" && user.guideStatus === null && user.role === "traveller") {
+      return syncUserProfile(firebaseUser, preferredName, accountType);
+    }
+    return user;
+  }
+
+  const syncPromise = syncUserProfile(firebaseUser, preferredName, accountType).finally(() => {
+    inFlightProfileSync.delete(firebaseUser.uid);
+  });
+  inFlightProfileSync.set(firebaseUser.uid, syncPromise);
+  return syncPromise;
 }
 
 async function createSession(
@@ -163,6 +253,45 @@ export const firebaseAuthService = {
       password,
     );
     return createSession(credentials.user);
+  },
+
+  async signInWithGoogle(accountType?: "traveller" | "guide") {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      const credentials = await signInWithPopup(getFirebaseAuth(), provider);
+      return createSession(credentials.user, undefined, accountType);
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "";
+      if (code === "auth/popup-blocked") {
+        savePendingRedirectAccountType(accountType);
+        await signInWithRedirect(getFirebaseAuth(), provider);
+        return new Promise<AuthSession>(() => {
+          // Page is redirecting to Firebase OAuth handler
+        });
+      }
+      throw error;
+    }
+  },
+
+  processGoogleRedirectResult(): Promise<AuthSession | null> {
+    if (cachedRedirectResultPromise) {
+      return cachedRedirectResultPromise;
+    }
+
+    cachedRedirectResultPromise = (async () => {
+      const result = await getRedirectResult(getFirebaseAuth());
+      const accountType = consumePendingRedirectAccountType();
+      if (!result?.user) {
+        return null;
+      }
+      return createSession(result.user, undefined, accountType);
+    })();
+
+    return cachedRedirectResultPromise;
   },
 
   restore(firebaseUser: FirebaseUser) {
