@@ -8,6 +8,7 @@ import mongoose from "mongoose";
 import User from "../src/models/User";
 import Property from "../src/models/Property";
 import PropertyBooking from "../src/models/PropertyBooking";
+import PropertyReservationDay from "../src/models/PropertyReservationDay";
 import propertyRoutes from "../src/routes/property.routes";
 import propertyBookingRoutes from "../src/routes/propertyBooking.routes";
 
@@ -54,6 +55,13 @@ async function run() {
   const originalCreatePropertyBooking = PropertyBooking.create;
   const originalFindOneAndUpdateBooking = PropertyBooking.findOneAndUpdate;
   const originalCountDocumentsBooking = PropertyBooking.countDocuments;
+  const originalFindOneReservationDay = PropertyReservationDay.findOne;
+  const originalInsertManyReservationDay = PropertyReservationDay.insertMany;
+  const originalDeleteManyReservationDay = PropertyReservationDay.deleteMany;
+
+  (PropertyReservationDay.findOne as any) = () => ({ select: async () => null });
+  (PropertyReservationDay.insertMany as any) = async (docs: any) => docs;
+  (PropertyReservationDay.deleteMany as any) = async () => ({ acknowledged: true, deletedCount: 0 });
 
   let currentUid = "owner-uid";
 
@@ -436,6 +444,9 @@ async function run() {
     PropertyBooking.create = originalCreatePropertyBooking;
     PropertyBooking.findOneAndUpdate = originalFindOneAndUpdateBooking;
     PropertyBooking.countDocuments = originalCountDocumentsBooking;
+    PropertyReservationDay.findOne = originalFindOneReservationDay;
+    PropertyReservationDay.insertMany = originalInsertManyReservationDay;
+    PropertyReservationDay.deleteMany = originalDeleteManyReservationDay;
 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

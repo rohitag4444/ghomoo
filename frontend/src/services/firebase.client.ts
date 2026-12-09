@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
+import { getAuth, type Auth, type User } from "firebase/auth";
 
 const requiredEnvVars = [
   { key: "apiKey", name: "NEXT_PUBLIC_FIREBASE_API_KEY", value: process.env.NEXT_PUBLIC_FIREBASE_API_KEY },
@@ -40,7 +40,7 @@ export function getFirebaseAuth(): Auth {
 export async function getCurrentIdToken(): Promise<string | null> {
   try {
     const auth = getFirebaseAuth();
-    const user = auth.currentUser;
+    let user: User | null = auth.currentUser;
     if (user) {
       return await user.getIdToken();
     }
@@ -48,8 +48,8 @@ export async function getCurrentIdToken(): Promise<string | null> {
     if (typeof auth.authStateReady === "function") {
       await auth.authStateReady();
     }
-    const restoredUser = (auth as any).currentUser;
-    return restoredUser ? await restoredUser.getIdToken() : null;
+    user = (auth as { currentUser: User | null }).currentUser;
+    return user ? await user.getIdToken() : null;
   } catch {
     return null;
   }

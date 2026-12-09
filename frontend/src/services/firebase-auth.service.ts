@@ -39,7 +39,7 @@ function toAppUser(profile: BackendUser): User {
     id,
     name: profile.name,
     email: profile.email,
-    role: profile.role === "owner" ? "traveller" : profile.role,
+    role: profile.role,
     profilePhotoUrl: profile.profilePhotoUrl || undefined,
     guideStatus: profile.guideStatus || null,
   };

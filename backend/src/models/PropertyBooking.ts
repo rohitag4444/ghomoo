@@ -133,6 +133,14 @@ const propertyBookingSchema = new Schema(
       maxlength: 500,
       default: "",
     },
+
+    idempotencyKey: {
+      type: String,
+      sparse: true,
+      unique: true,
+      trim: true,
+      maxlength: 128,
+    },
   },
   {
     timestamps: true,
@@ -150,6 +158,14 @@ propertyBookingSchema.index({
 });
 
 propertyBookingSchema.index({ status: 1, expiresAt: 1 });
+
+propertyBookingSchema.index({
+  travellerId: 1,
+  propertyId: 1,
+  checkIn: 1,
+  checkOut: 1,
+  status: 1,
+});
 
 export type PropertyBookingDocument = InferSchemaType<
   typeof propertyBookingSchema

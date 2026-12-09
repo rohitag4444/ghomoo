@@ -2,6 +2,7 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import path from "node:path";
+import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import multer from "multer";
 import requireAuth, {
@@ -52,7 +53,9 @@ const storage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    const safeName = `${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
+    const isDoc = file.fieldname === "document" || file.mimetype === "application/pdf";
+    const prefix = isDoc ? "doc" : "media";
+    const safeName = `${prefix}-${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
     cb(null, safeName);
   },
 });
@@ -83,6 +86,98 @@ const upload = multer({
     }
   },
 });
+
+// Binary file signature / magic numbers verification
+function verifyFileSignature(
+  filePath: string,
+  reportedMime: string
+): { valid: boolean; detectedMime?: string; error?: string } {
+  try {
+    const buffer = Buffer.alloc(16);
+    const fd = fs.openSync(filePath, "r");
+    const bytesRead = fs.readSync(fd, buffer, 0, 16, 0);
+    fs.closeSync(fd);
+
+    if (bytesRead < 4) {
+      return { valid: false, error: "File corrupted or too small" };
+    }
+
+    // JPEG: FF D8 FF
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return { valid: true, detectedMime: "image/jpeg" };
+    }
+
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    ) {
+      return { valid: true, detectedMime: "image/png" };
+    }
+
+    // WebP: RIFF (0..3) ... WEBP (8..11)
+    if (
+      buffer[0] === 0x52 &&
+      buffer[1] === 0x49 &&
+      buffer[2] === 0x46 &&
+      buffer[3] === 0x46 &&
+      buffer[8] === 0x57 &&
+      buffer[9] === 0x45 &&
+      buffer[10] === 0x42 &&
+      buffer[11] === 0x50
+    ) {
+      return { valid: true, detectedMime: "image/webp" };
+    }
+
+    // PDF: %PDF- (25 50 44 46 2D)
+    if (
+      buffer[0] === 0x25 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x44 &&
+      buffer[3] === 0x46
+    ) {
+      return { valid: true, detectedMime: "application/pdf" };
+    }
+
+    // MP4 / MOV: bytes 4..7 'ftyp'
+    if (
+      buffer[4] === 0x66 &&
+      buffer[5] === 0x74 &&
+      buffer[6] === 0x79 &&
+      buffer[7] === 0x70
+    ) {
+      return {
+        valid: true,
+        detectedMime: reportedMime.includes("quicktime")
+          ? "video/quicktime"
+          : "video/mp4",
+      };
+    }
+
+    // WebM: 1A 45 DF A3
+    if (
+      buffer[0] === 0x1a &&
+      buffer[1] === 0x45 &&
+      buffer[2] === 0xdf &&
+      buffer[3] === 0xa3
+    ) {
+      return { valid: true, detectedMime: "video/webm" };
+    }
+
+    return {
+      valid: false,
+      error: "File binary signature does not match allowed image, video or PDF formats.",
+    };
+  } catch {
+    return { valid: false, error: "Failed to verify binary file signature." };
+  }
+}
 
 // GET /api/properties/geocode/reverse
 // Reverse geocoding using OpenStreetMap Nominatim
@@ -232,20 +327,160 @@ router.post(
         return;
       }
 
+      // Verify actual binary file signature (magic numbers)
+      const sig = verifyFileSignature(req.file.path, req.file.mimetype);
+      if (!sig.valid) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {}
+        res.status(400).json({
+          success: false,
+          message: sig.error || "File signature does not match allowed media or document formats",
+        });
+        return;
+      }
+
       const isDoc =
-        req.file.mimetype === "application/pdf" ||
-        req.file.fieldname === "document";
-      const subfolder = isDoc ? "documents" : "properties";
-      const fileUrl = `/uploads/${subfolder}/${req.file.filename}`;
+        sig.detectedMime === "application/pdf" ||
+        req.file.fieldname === "document" ||
+        req.file.mimetype === "application/pdf";
+
+      // File size limits by type
+      // Documents: max 15 MB
+      if (isDoc && req.file.size > 15728640) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {}
+        res.status(400).json({
+          success: false,
+          message: "Document exceeds the 15 MB maximum size limit.",
+        });
+        return;
+      }
+
+      // Images: max 10 MB
+      const isImg = ["image/jpeg", "image/png", "image/webp"].includes(
+        sig.detectedMime || ""
+      );
+      if (isImg && req.file.size > 10485760) {
+        try {
+          fs.unlinkSync(req.file.path);
+        } catch {}
+        res.status(400).json({
+          success: false,
+          message: "Image exceeds the 10 MB maximum size limit.",
+        });
+        return;
+      }
+
+      // Sensitive KYC documents use the authenticated /api/properties/documents route
+      const fileUrl = isDoc
+        ? `/api/properties/documents/${req.file.filename}`
+        : `/uploads/properties/${req.file.filename}`;
 
       res.status(200).json({
         success: true,
         url: fileUrl,
-        fileName: req.file.originalname,
+        fileName: path.basename(req.file.originalname),
         sizeBytes: req.file.size,
-        mimeType: req.file.mimetype,
+        mimeType: sig.detectedMime || req.file.mimetype,
       });
     });
+  }
+);
+
+// GET /api/properties/documents/:filename
+// Authenticated and authorized access to sensitive KYC / legal property documents
+router.get(
+  "/documents/:filename",
+  requireAuth,
+  requireActiveUser,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const rawFilename = req.params.filename;
+      const filename = path.basename(Array.isArray(rawFilename) ? rawFilename[0] : rawFilename);
+
+      if (
+        !filename ||
+        !/^[a-zA-Z0-9_\-\.]+$/.test(filename) ||
+        filename.includes("..") ||
+        filename.startsWith(".")
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid document filename",
+        });
+        return;
+      }
+
+      const user = await User.findOne({
+        firebaseUid: req.uid,
+        isActive: true,
+        accountStatus: "active",
+      }).select("_id role");
+
+      if (!user) {
+        res.status(403).json({
+          success: false,
+          message: "Active account required to view documents",
+        });
+        return;
+      }
+
+      let isAuthorized = user.role === "admin";
+
+      if (!isAuthorized) {
+        // Escape regex metacharacters to prevent ReDoS or wildcard bypass
+        const safeRegex = filename.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+        const property = await Property.findOne({
+          ownerId: user._id,
+          $or: [
+            { "legal.documents.url": { $regex: `${safeRegex}$` } },
+            { "legal.documents.name": filename },
+            { "legal.ownershipProofUrl": { $regex: `${safeRegex}$` } },
+            { "legal.panProofUrl": { $regex: `${safeRegex}$` } },
+          ],
+        }).select("_id");
+
+        if (property) {
+          isAuthorized = true;
+        }
+      }
+
+      if (!isAuthorized) {
+        res.status(403).json({
+          success: false,
+          message: "You are not authorized to view this document",
+        });
+        return;
+      }
+
+      const filePath = path.join(process.cwd(), "uploads", "documents", filename);
+
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({
+          success: false,
+          message: "Document not found",
+        });
+        return;
+      }
+
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'");
+      res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
+
+      const fileStream = fs.createReadStream(filePath);
+      fileStream.pipe(res);
+    } catch (error) {
+      console.error("Document download error:", error);
+      res.status(500).json({
+        success: false,
+        message: "Unable to retrieve document",
+      });
+    }
   }
 );
 
